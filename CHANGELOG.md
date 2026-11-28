@@ -4,6 +4,7 @@
 
 - New skinny mode, asked at the start of every run: 1 fresh-Sonnet spec review, one fix round, the plan (no plan review), then Codex via codex-use.
 - Full mode is the existing loop, unchanged.
+- Skinny warns and offers full if the spec turns out risky; an unattended run with nobody to ask defaults to full.
 
 ## 0.1.0 - 2026-10-29
 

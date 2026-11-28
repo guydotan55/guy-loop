@@ -1,11 +1,11 @@
 ---
 name: guy-loop
-description: A spec-to-build loop with two modes, asked at the start. Full loop - writes the spec with the user (brainstorming), takes it through up to 2 adversarial-review rounds (fresh Opus agent each round), writes the implementation plan, runs 1 adversarial-review on the plan (fresh Opus agent), then hands the build to Codex via codex-use. Skinny loop - same spec, 1 adversarial-review round by a fresh Sonnet agent, one fix round, the plan (not reviewed), then Codex via codex-use. Use when the user says "/guy-loop", "guy-loop", "let's do our loop", "run the loop on this spec/idea", or "spec it, review it, plan it, then codex it". If a spec already exists, starts at the review step.
+description: A spec-to-build loop with two modes, asked at the start. Full loop - writes the spec with the user (brainstorming), takes it through up to 2 adversarial-review rounds (fresh Opus agent each round), writes the implementation plan, runs 1 adversarial-review on the plan (fresh Opus agent), then hands the build to Codex via codex-use. Skinny loop - same spec, 1 adversarial-review round by a fresh Sonnet agent, one fix round, the plan (not reviewed), then Codex via codex-use. Use when the user says "/guy-loop", "guy-loop", "let's do our loop", "run the loop on this spec/idea", or "spec it, review it, plan it, then codex it". If a spec already exists, asks the mode, then starts at the review step.
 ---
 
 # guy-loop
 
-Idea → spec → reviewed spec → plan → reviewed plan → Codex build. The main session is
+Idea → spec → reviewed spec → plan → reviewed plan (full loop only) → Codex build. The main session is
 the author: it fixes findings between rounds. Reviewers are always freshly spawned
 agents so no reviewer has seen a previous round's reasoning.
 
@@ -45,7 +45,13 @@ idea ──► write spec ──► user approves draft
    with two options: "Full loop" (up to 2 Opus spec reviews, a plan review,
    then Codex) and "Skinny loop" (1 Sonnet spec review, one fix round, plan,
    then Codex). Skip the question only if the user already said "full" or
-   "skinny" when invoking. Never pick the mode yourself.
+   "skinny" when invoking. Never pick the mode yourself, with one exception:
+   if nobody can answer (headless or unattended run, no AskUserQuestion), run
+   **full** and say in the Step 6 report that it defaulted.
+   **Risk check (skinny only):** once the spec is written, if it touches auth
+   or permissions, an external send path, data loss, a schema or migration,
+   or secrets, say so in one line before Step 2 and ask: stay skinny or
+   switch to full. The user decides; never switch on your own.
 2. **Spec or idea?** If the user names a spec on disk (or one was just written
    this session), skip Step 1. Otherwise start at Step 1.
 3. **Consent is covered.** If your setup asks before each review
@@ -85,10 +91,15 @@ Agent(model: "sonnet", subagent_type: "general-purpose", name: "spec-review-skin
       prompt: <reviewer brief below>)
 ```
 
-Then one fix round: fix Blockers and Majors, fold in Minors, record deferred
-Minors in the spec. No second review, whatever the verdict. A Major you'd
-rather not fix is the user's call: list it. A Blocker you can't fix with
-confidence stops the loop: show it to the user and wait. Then go to Step 3.
+Then one fix round. Triage per the adversarial-review Loop: verify checkable
+facts first, then fix Blockers and Majors, fold in Minors, record deferred
+Minors in the spec. There is no second reviewer to rule on disputes, so
+disputed findings (the claim + your evidence) and the reviewer's judgment-call
+Hard Questions go to the user, by AskUserQuestion or in the Step 5 pre-launch
+message, and are listed in the Step 6 report. A Major you'd rather not fix is
+the user's call: list it. A Blocker you can't fix with confidence stops the
+loop: show it to the user and wait. No second review, whatever the verdict.
+Then go to Step 3.
 
 **Full loop:** for each round, dispatch a **new** agent (never SendMessage a previous
 reviewer — fresh context is the point; do not reuse a reviewer to save a spawn):
@@ -113,6 +124,8 @@ Majors, fold in Minors, record deferred Minors in the spec.
 Invoke `superpowers:writing-plans` with the reviewed spec. Save the plan next
 to the spec (`<spec-name>-plan.md`) unless the project already has a plans
 folder. The plan should list slices Codex can build and check one at a time.
+Skip writing-plans' Execution Handoff (its "which execution approach?" question
+and its subagent-driven-development header line): the build is Step 5, Codex.
 
 ## Step 4. Plan review — 1 round (full loop only)
 
@@ -133,9 +146,11 @@ credit, stop and tell the user. Don't switch to a Claude builder on your own.
 
 ## Step 6. Report
 
-Keep it short: spec path, verdicts per round, what changed, deferrals and open
+Keep it short: the mode, spec path, verdicts per round, what changed, deferrals and open
 user's-call items, the plan path, and the Codex run id/status. Offer
 `/code-review` on the result once Codex finishes. Don't start it unasked.
+In skinny, say plainly that the fixes and the plan were not reviewed, and give
+the single verdict.
 
 ## Reviewer brief (fill every field)
 
@@ -144,7 +159,8 @@ GOAL: Adversarial review of <spec|plan> at <absolute path>. Round <n> of guy-loo
 CONTRACT: Read ~/.claude/skills/adversarial-review/SKILL.md and follow it
   exactly. You are the dispatched reviewer: do not dispatch further reviewers.
   Do not recommend or launch a panel.
-SEAT MODEL: dispatched on <opus (full)|sonnet (skinny)>; main session is <opus|fable>.
+SEAT MODEL: dispatched on <opus (full)|sonnet (skinny)>, user chose it via the
+  guy-loop mode question; main session is <opus|fable>.
 ARTIFACT: <path(s)>. Read the files themselves, not a summary.
   (Plan review: also <spec path>; check the plan covers the spec.)
 LOCKED DECISIONS (verbatim): ...
@@ -163,7 +179,8 @@ Never put your reasons for why the artifact is good in the brief. Evidence only.
 ## Rules
 
 - Hard cap: full = 3 review dispatches total (2 spec + 1 plan); skinny = 1.
-  The user's explicit "do another round" is the only way to add one.
+  The user's explicit "do another round" is the only way to add one. An
+  extra skinny round is a fresh Sonnet agent unless the user names a model.
 - Full: every reviewer is `model: "opus"`. Skinny: the one reviewer is
   `model: "sonnet"`. Always passed explicitly, always freshly spawned.
 - Fixing findings is main-session work if it's ≤~5 edits to files already in
@@ -182,6 +199,6 @@ Never put your reasons for why the artifact is good in the brief. Evidence only.
 | "This change is small, I'll just run skinny" | Ask. The user picks the mode every time unless they named it. |
 | "Skinny review was NOT READY, one more round" | Skinny is 1 review + 1 fix round. More only on the user's explicit ask. |
 | "Codex is out, I'll have Sonnet build it" | Stop and ask the user. |
-| "I'll self-review the plan, I wrote it" | Author review never counts. Dispatch. |
+| "I'll self-review the plan, I wrote it" | Author review never counts. Full: dispatch the plan review. Skinny: no plan review at all, and no self-review in its place. |
 | "The user approved the draft, the reviews can wait" | Approval starts the reviews, it doesn't replace them. |
 | "Brainstorming says invoke writing-plans now" | Not inside guy-loop. Spec reviews come first. |
