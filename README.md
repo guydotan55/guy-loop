@@ -48,7 +48,16 @@ The main session stays the author: it fixes findings between rounds. Reviewers o
   <img alt="Comparison of a one-shot spec sent straight to the builder versus guy-loop with two reviews and a reviewed plan" src="assets/before-after-light.svg" width="100%">
 </picture>
 
-## Workflow
+## Full or skinny
+
+The loop asks first which mode to run:
+
+- **Full loop** (below): up to 2 Opus spec reviews, a plan, 1 Opus plan review, then Codex. Max 3 review passes.
+- **Skinny loop**: 1 spec review by a fresh Sonnet agent, one fix round, the plan (not reviewed), then Codex. 1 review pass. For small or low-risk changes.
+
+Say `/guy-loop skinny ...` or `/guy-loop full ...` to skip the question.
+
+## Workflow (full loop)
 
 ```mermaid
 flowchart TD
@@ -70,7 +79,7 @@ Every review is a newly spawned agent. No reviewer sees an earlier round's reaso
 
 ## The caps
 
-- **Max 3 review passes**: 2 on the spec, 1 on the plan.
+- **Max 3 review passes** in the full loop: 2 on the spec, 1 on the plan. The skinny loop runs exactly 1 (Sonnet) and no plan review.
 - Round 2 happens only if round 1 was NOT READY.
 - The plan review is mandatory; only spec round 2 is conditional.
 - After round 2, reviewing stops. A Major you would rather not fix is your call, listed rather than deferred. A remaining Blocker stops the loop and waits for you.
@@ -95,7 +104,7 @@ Step 0 collects the review inputs once (decisions, out-of-scope, verified facts)
 ## Safety
 
 - The build step runs Codex via codex-use **without a sandbox**. Read [codex-use's Safety section](https://github.com/guydotan55/codex-use#safety) before using this skill, and do not run the loop on untrusted repos, specs or plans.
-- Invoking the skill pre-approves exactly 3 Opus review passes. Opus reviews cost tokens; the cap is the budget.
+- Invoking the skill pre-approves exactly 3 Opus review passes (full) or 1 Sonnet pass (skinny). Opus reviews cost tokens; the cap is the budget.
 - If Codex is logged out or out of credit, the loop stops and asks you. It does not switch to another builder.
 
 See also [SECURITY.md](SECURITY.md).

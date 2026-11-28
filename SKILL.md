@@ -1,13 +1,28 @@
 ---
 name: guy-loop
-description: A spec-to-build loop. Writes the spec with the user (brainstorming), takes it through up to 2 adversarial-review rounds (fresh Opus agent each round), writes the implementation plan, runs 1 adversarial-review on the plan (fresh Opus agent), then hands the build to Codex via codex-use. Use when the user says "/guy-loop", "guy-loop", "let's do our loop", "run the loop on this spec/idea", or "spec it, review it, plan it, then codex it". If a spec already exists, starts at the review step.
+description: A spec-to-build loop with two modes, asked at the start. Full loop - writes the spec with the user (brainstorming), takes it through up to 2 adversarial-review rounds (fresh Opus agent each round), writes the implementation plan, runs 1 adversarial-review on the plan (fresh Opus agent), then hands the build to Codex via codex-use. Skinny loop - same spec, 1 adversarial-review round by a fresh Sonnet agent, one fix round, the plan (not reviewed), then Codex via codex-use. Use when the user says "/guy-loop", "guy-loop", "let's do our loop", "run the loop on this spec/idea", or "spec it, review it, plan it, then codex it". If a spec already exists, starts at the review step.
 ---
 
 # guy-loop
 
 Idea → spec → reviewed spec → plan → reviewed plan → Codex build. The main session is
-the author: it fixes findings between rounds. Reviewers are always fresh Opus
+the author: it fixes findings between rounds. Reviewers are always freshly spawned
 agents so no reviewer has seen a previous round's reasoning.
+
+Two modes, chosen in Step 0:
+
+| | Full loop | Skinny loop |
+|---|---|---|
+| Spec reviews | up to 2, fresh **Opus** each | exactly 1, fresh **Sonnet** |
+| Fix rounds | after each review | 1, after the single review |
+| Plan | written | written |
+| Plan review | 1, fresh Opus | none |
+| Build | Codex via codex-use | Codex via codex-use |
+| Review passes total | max 3 | 1 |
+
+Skinny is for small or low-risk changes where one cheap independent read is
+enough. The diagram below is the full loop; skinny is
+`spec ──► approve ──► Sonnet review ──► fix ──► write plan ──► /codex-use`.
 
 Requires these skills: [superpowers](https://github.com/obra/superpowers)
 (`brainstorming`, `writing-plans`),
@@ -26,17 +41,24 @@ idea ──► write spec ──► user approves draft
 
 ## Step 0. Entry
 
-1. **Spec or idea?** If the user names a spec on disk (or one was just written
+1. **Full or skinny? Ask first, before anything else.** Use AskUserQuestion
+   with two options: "Full loop" (up to 2 Opus spec reviews, a plan review,
+   then Codex) and "Skinny loop" (1 Sonnet spec review, one fix round, plan,
+   then Codex). Skip the question only if the user already said "full" or
+   "skinny" when invoking. Never pick the mode yourself.
+2. **Spec or idea?** If the user names a spec on disk (or one was just written
    this session), skip Step 1. Otherwise start at Step 1.
-2. **Consent is covered.** If your setup asks before each review
-   round, invoking this skill is that consent: it pre-approves exactly
-   3 Opus review passes (2 spec + 1 plan). Say it in one line, e.g.
-   "Running guy-loop: up to 2 Opus reviews on the spec, 1 on the plan, then Codex."
-   That line is also the required Opus reason.
-3. **Collect the review inputs once** (reused every round): the user's locked
+3. **Consent is covered.** If your setup asks before each review
+   round, invoking this skill and picking the mode is that consent. Full
+   pre-approves exactly 3 Opus review passes (2 spec + 1 plan); skinny
+   pre-approves exactly 1 Sonnet review pass. Say it in one line, e.g.
+   "Running guy-loop (full): up to 2 Opus reviews on the spec, 1 on the plan, then Codex."
+   (that line is also the required Opus reason) or
+   "Running guy-loop (skinny): 1 Sonnet review on the spec, one fix round, plan, then Codex."
+4. **Collect the review inputs once** (reused every round): the user's locked
    decisions verbatim, the out-of-scope list, and facts you verified against
    the real system (claim + file:line or command + output).
-4. **Worktree.** If the spec or plan lives in a git repo, use your
+5. **Worktree.** If the spec or plan lives in a git repo, use your
    worktree skill if you have one, otherwise
    `git worktree add ../<repo>-<task> -b <branch>`, before writing to it. Codex must run inside that worktree.
 
@@ -54,9 +76,21 @@ Two adjustments inside guy-loop:
   that's the user's call, or the Codex launch dialog. Do NOT follow brainstorming's
   "next invoke writing-plans" handoff; go to Step 2.
 
-## Step 2. Spec review — up to 2 rounds
+## Step 2. Spec review — up to 2 rounds (full) or 1 round (skinny)
 
-For each round, dispatch a **new** agent (never SendMessage a previous
+**Skinny loop:** exactly one round, by a fresh Sonnet agent:
+
+```
+Agent(model: "sonnet", subagent_type: "general-purpose", name: "spec-review-skinny",
+      prompt: <reviewer brief below>)
+```
+
+Then one fix round: fix Blockers and Majors, fold in Minors, record deferred
+Minors in the spec. No second review, whatever the verdict. A Major you'd
+rather not fix is the user's call: list it. A Blocker you can't fix with
+confidence stops the loop: show it to the user and wait. Then go to Step 3.
+
+**Full loop:** for each round, dispatch a **new** agent (never SendMessage a previous
 reviewer — fresh context is the point; do not reuse a reviewer to save a spawn):
 
 ```
@@ -80,7 +114,9 @@ Invoke `superpowers:writing-plans` with the reviewed spec. Save the plan next
 to the spec (`<spec-name>-plan.md`) unless the project already has a plans
 folder. The plan should list slices Codex can build and check one at a time.
 
-## Step 4. Plan review — 1 round
+## Step 4. Plan review — 1 round (full loop only)
+
+**Skinny loop: skip this step** and go to Step 5.
 
 One new Opus agent (`name: "plan-review"`), same brief. Hand it **both** the
 plan and the reviewed spec, and tell it to also check that the plan covers the
@@ -108,7 +144,7 @@ GOAL: Adversarial review of <spec|plan> at <absolute path>. Round <n> of guy-loo
 CONTRACT: Read ~/.claude/skills/adversarial-review/SKILL.md and follow it
   exactly. You are the dispatched reviewer: do not dispatch further reviewers.
   Do not recommend or launch a panel.
-SEAT MODEL: dispatched on opus; main session is <opus|fable>.
+SEAT MODEL: dispatched on <opus (full)|sonnet (skinny)>; main session is <opus|fable>.
 ARTIFACT: <path(s)>. Read the files themselves, not a summary.
   (Plan review: also <spec path>; check the plan covers the spec.)
 LOCKED DECISIONS (verbatim): ...
@@ -126,9 +162,10 @@ Never put your reasons for why the artifact is good in the brief. Evidence only.
 
 ## Rules
 
-- Hard cap: 3 review dispatches total (2 spec + 1 plan). The user's explicit
-  "do another round" is the only way to add one.
-- Every reviewer is `model: "opus"`, passed explicitly, and freshly spawned.
+- Hard cap: full = 3 review dispatches total (2 spec + 1 plan); skinny = 1.
+  The user's explicit "do another round" is the only way to add one.
+- Full: every reviewer is `model: "opus"`. Skinny: the one reviewer is
+  `model: "sonnet"`. Always passed explicitly, always freshly spawned.
 - Fixing findings is main-session work if it's ≤~5 edits to files already in
   context. Bigger rewrites go to a worker agent (e.g. Sonnet) with a full brief: goal, files, constraints, how to report.
 - Never relay a reviewer's verdict without reading its findings yourself.
@@ -141,7 +178,9 @@ Never put your reasons for why the artifact is good in the brief. Evidence only.
 |---|---|
 | "Round 2 is the same reviewer, I'll just SendMessage it" | Fresh agent every round. The skill's rule. |
 | "Round 2 still found Majors, one more round" | Cap is 2. Majors go to the user as their call. |
-| "Plan is simple, skip its review" | The plan review is mandatory. Only spec round 2 is conditional. |
+| "Plan is simple, skip its review" | In the full loop the plan review is mandatory. Only skinny skips it, and only because the user picked skinny. |
+| "This change is small, I'll just run skinny" | Ask. The user picks the mode every time unless they named it. |
+| "Skinny review was NOT READY, one more round" | Skinny is 1 review + 1 fix round. More only on the user's explicit ask. |
 | "Codex is out, I'll have Sonnet build it" | Stop and ask the user. |
 | "I'll self-review the plan, I wrote it" | Author review never counts. Dispatch. |
 | "The user approved the draft, the reviews can wait" | Approval starts the reviews, it doesn't replace them. |

@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.2.0 - 2026-11-29
+
+- New skinny mode, asked at the start of every run: 1 fresh-Sonnet spec review, one fix round, the plan (no plan review), then Codex via codex-use.
+- Full mode is the existing loop, unchanged.
+
 ## 0.1.0 - 2026-10-29
 
 Initial public release.
