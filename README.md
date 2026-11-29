@@ -31,13 +31,13 @@ Then, in a Claude Code session inside a git repo:
 /guy-loop add CSV export to the reports page
 ```
 
-Claude first asks full or skinny. In full, it brainstorms the spec with you and grills you with hard questions along the way; once you approve the draft, the loop runs on its own until a Blocker, a Major that is your call, the round-4 check-in, or the Codex launch dialog. In skinny, it asks a few quick questions, writes the spec and carries on without a draft approval. If you already have a spec on disk, name it: the loop asks the mode, then starts at the review step.
+Claude first asks full or skinny. In full, it brainstorms the spec with you and grills you with hard questions along the way. In skinny, it asks a few quick questions. Either way it then writes the spec and carries on without a draft approval, stopping only for your calls (a Major you might not want fixed, a hard question, a Blocker) and the Codex launch dialog. With nobody around to answer, it stops and reports instead of guessing. If you already have a spec on disk, name it: the loop asks the mode, then starts at the review step.
 
 ## Why use it
 
 Handing a one-shot spec straight to a coding agent works until the spec has a hole, and then you pay for the hole in rework. The full loop puts review checkpoints before the expensive step:
 
-- **Independent spec review, until clean.** Each round is a new Opus agent running [adversarial-review](https://github.com/guydotan55/adversarial-review). Rounds continue until one finds no Blocker or Major; after round 4 the loop asks you before each further round.
+- **Independent spec review, until clean.** Each round is a new Opus agent running [adversarial-review](https://github.com/guydotan55/adversarial-review). Rounds continue until one finds no Blocker or Major, with no round limit. Your answers along the way are handed to every later reviewer so they aren't re-raised.
 - **A reviewed plan.** The plan is written from the reviewed spec, then reviewed once more by another fresh agent that also checks the plan covers the whole spec.
 - **One build.** Only then does [codex-use](https://github.com/guydotan55/codex-use) hand the plan to Codex, in a worktree.
 
@@ -45,15 +45,15 @@ The main session stays the author: it fixes findings between rounds. Reviewers o
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="assets/before-after-dark.svg">
-  <img alt="Comparison of a one-shot spec sent straight to the builder versus guy-loop with two reviews and a reviewed plan" src="assets/before-after-light.svg" width="100%">
+  <img alt="Comparison of a one-shot spec sent straight to the builder versus guy-loop with reviews until clean and a reviewed plan" src="assets/before-after-light.svg" width="100%">
 </picture>
 
 ## Full or skinny
 
 The loop asks first which mode to run:
 
-- **Full loop** (below): brainstorm + grill me, you approve the draft, Opus spec reviews until a round finds no Blocker or Major, a plan, 1 Opus plan review, then Codex.
-- **Skinny loop**: a few quick questions, the spec (no draft approval), a risk check, 1 spec review by a fresh Opus agent, one fix round, the plan (not reviewed), then Codex. For small or low-risk changes. If the risk check finds the spec touches logins, sending, data loss, a schema or secrets, it offers to switch to full; you decide.
+- **Full loop** (below): brainstorm + grill me, the spec, Opus spec reviews until a round finds no Blocker or Major, a plan, 1 Opus plan review, then Codex.
+- **Skinny loop**: a few quick questions, the spec, a risk check, 1 spec review by a fresh Opus agent, one fix round, the plan (not reviewed), then Codex. For small or low-risk changes. If the risk check finds the spec touches logins, sending, data loss, a schema or secrets, it offers to switch to full; you decide.
 
 Say `/guy-loop skinny ...` or `/guy-loop full ...` to skip the question.
 
@@ -63,20 +63,20 @@ Say `/guy-loop skinny ...` or `/guy-loop full ...` to skip the question.
 flowchart TD
     A["Idea"] --> M{"Full or skinny?"}
     M -->|Full| B["Brainstorm + grill me (AskUserQuestion)"]
-    B --> C["You approve the draft"]
+    B --> C["Write spec"]
     C --> D["Spec review: new fresh Opus agent"]
     D --> X{"Blocker or Major?"}
-    X -->|Yes| E["Fix (ask you after round 4)"]
+    X -->|Yes| E["Fix; ask you about Majors you might leave"]
     E --> D
     X -->|No| G["Write plan (superpowers:writing-plans)"]
     G --> H["Plan review: fresh Opus agent"]
     H --> I["Fix, fold in Minors"]
     I --> J["Codex build via codex-use"]
     M -->|Skinny| Q["A few quick questions"]
-    Q --> S["Write spec (no approval)"]
+    Q --> S["Write spec"]
     S --> R{"Risky?"}
     R -->|"Yes, you pick full"| D
-    R -->|No| SR["Spec review: fresh Opus agent"]
+    R -->|"No, or you stay skinny"| SR["Spec review: fresh Opus agent"]
     SR --> SF["One fix round"]
     SF --> SP["Write plan (no plan review)"]
     SP --> J
@@ -88,12 +88,12 @@ Every review is a newly spawned agent. No reviewer sees an earlier round's reaso
 
 ## The limits
 
-- **Full loop:** spec rounds continue until one finds no Blocker or Major. Minors alone count as clean. After round 4, the loop asks you before every further round. The plan review is exactly 1 round and is mandatory.
+- **Full loop:** spec rounds continue until one finds no Blocker or Major. Minors alone count as clean. There is no round limit. The plan review is exactly 1 round and is mandatory.
 - **Skinny loop:** exactly 1 spec review and no plan review.
-- A Major you would rather not fix is your call, listed rather than deferred. A Blocker the author can't fix stops the loop and waits for you.
+- A Major the author would rather not fix is asked to you right away; if you leave it, later reviewers are told so. A Blocker the author can't fix stops the loop and waits for you.
 - Only your explicit "do another round" adds a pass beyond these.
 
-Why: a spec with a known Blocker or Major shouldn't reach the builder, but a reviewer built to assume the artifact is broken can keep finding something, so the round-4 check-in keeps you in control of the spend.
+Why: a spec with a known Blocker or Major shouldn't reach the builder. Note the trade-off: a reviewer built to assume the artifact is broken can keep finding something, so a full run can take many rounds and a lot of Opus tokens.
 
 ## Requirements
 
@@ -107,13 +107,13 @@ If you install somewhere other than `~/.claude/skills/guy-loop`, the reviewer br
 
 ## How it works
 
-Step 0 asks full or skinny, then collects the review inputs once (decisions, out-of-scope, verified facts) and sets up the worktree. Step 1 writes the spec (full: brainstorm + grill me and a draft approval; skinny: quick questions and a risk check). Steps 2 and 4 dispatch the reviewers (skinny: one Opus reviewer in Step 2, and Step 4 is skipped). Step 3 writes the plan. Step 5 launches Codex through codex-use, whose model and effort dialog is the checkpoint. Step 6 reports spec path, verdicts, changes, open items and the Codex run id. Everything is in [SKILL.md](SKILL.md).
+Step 0 asks full or skinny, collects the out-of-scope list and verified facts, and sets up the worktree; your answers become locked decisions from Step 1 on and grow every round. Step 1 writes the spec (full: brainstorm + grill me; skinny: quick questions and a risk check; no draft approval in either). Steps 2 and 4 dispatch the reviewers (skinny: one Opus reviewer in Step 2, and Step 4 is skipped). Step 3 writes the plan. Step 5 launches Codex through codex-use, whose model and effort dialog is the checkpoint. Step 6 reports spec path, verdicts, changes, open items and the Codex run id. Everything is in [SKILL.md](SKILL.md).
 
 ## Safety
 
 - The build step runs Codex via codex-use **without a sandbox**. Read [codex-use's Safety section](https://github.com/guydotan55/codex-use#safety) before using this skill, and do not run the loop on untrusted repos, specs or plans.
-- Invoking the skill pre-approves up to 4 Opus spec rounds plus 1 plan review (full) or 1 Opus review (skinny). Every round after the fourth needs your yes. Opus reviews cost tokens.
-- The skinny loop sends a spec you did not approve as a draft, its fixes and the plan to Codex without a second review. Use full for anything risky.
+- Picking full pre-approves Opus spec rounds until one is clean, with no limit, plus 1 plan review; skinny pre-approves 1 Opus review. Opus reviews cost tokens.
+- Neither mode asks you to approve the written spec. The skinny loop sends that spec, its fixes and the plan to Codex without a second review. Use full for anything risky.
 - If Codex is logged out or out of credit, the loop stops and asks you. It does not switch to another builder.
 
 See also [SECURITY.md](SECURITY.md).

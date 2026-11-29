@@ -3,8 +3,10 @@
 ## 0.3.0 - 2026-11-29
 
 - The mode question now comes first, before the spec is written.
-- Full: the spec is written with brainstorm + "grill me" questions (AskUserQuestion), and spec reviews repeat until a round finds no Blocker or Major, asking the user after round 4. The plan review stays at 1 round.
-- Skinny: a few quick AskUserQuestions replace brainstorming and the draft approval; the single spec review is now a fresh Opus agent (was Sonnet); a risk-check switch to full runs the full loop from the spec reviews to the end.
+- No draft approval in either mode; the questions replace it.
+- Full: the spec is written with brainstorm + "grill me" questions (AskUserQuestion), and spec reviews repeat until a round finds no Blocker or Major, with no round limit. User answers (Hard Questions, Majors left unfixed) become locked decisions for every later reviewer. The plan review stays at 1 round.
+- Skinny: a few quick AskUserQuestions replace brainstorming; the single spec review is now a fresh Opus agent (was Sonnet); a risk-check switch to full goes straight to the full spec reviews and runs to the end.
+- With nobody around to answer, the loop stops and reports (was: default to full).
 - SKILL.md slimmed (progressive disclosure): reviewer brief, build reviews and red flags moved to `references/`.
 
 ## 0.2.0 - 2026-11-29
