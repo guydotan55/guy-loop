@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.1 - 2026-12-02
+
+- Per-slice build reviews now use `superpowers:subagent-driven-development`'s reviewer brief (`task-reviewer-prompt.md`) on a fresh Sonnet, with `review-package` for the diff and `re-review-prompt.md` for fix rounds. Replaces the per-slice `/code-review`. The end-of-build offer is one whole-branch review with `requesting-code-review`'s `code-reviewer.md`.
+
 ## 0.3.0 - 2026-11-29
 
 - The mode question now comes first, before the spec is written.

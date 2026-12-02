@@ -26,7 +26,7 @@ and [codex-use](https://github.com/guydotan55/codex-use).
 **Reference files** (read when the step says so):
 - [references/red-flags.md](references/red-flags.md) — thoughts that mean you're drifting off the loop.
 - [references/reviewer-brief.md](references/reviewer-brief.md) — the brief for every review dispatch.
-- [references/build-reviews.md](references/build-reviews.md) — code reviews during the Codex build, and the review gate.
+- [references/build-reviews.md](references/build-reviews.md) — per-slice Sonnet reviews during the build (subagent-driven-development's reviewer brief), and the review gate.
 
 ## Step 0. Entry
 
@@ -152,8 +152,8 @@ don't switch to a Claude builder. Code reviews during the build follow
 
 Short: the mode (and any skinny→full switch), spec path, verdicts per round,
 what changed, the user's decisions, deferrals, the plan path, and the Codex
-run id/status. Offer `/code-review` on the result once Codex finishes; don't
-start it unasked. Skinny or switched runs: say plainly the spec came from
+run id/status. Offer the final whole-branch review (references/build-reviews.md,
+end of build) once the build finishes; don't start it unasked. Skinny or switched runs: say plainly the spec came from
 quick questions. Skinny: say the fixes and the plan weren't reviewed and give
 the single verdict.
 
