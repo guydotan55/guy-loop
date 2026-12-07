@@ -17,6 +17,6 @@ Read this first, before Step 0's mode question. If you catch yourself thinking a
 | "Plan is simple, skip its review" | In the full loop the plan review is mandatory. Only skinny skips it, and only because the user picked skinny. |
 | "Skinny review was NOT READY, one more round" | Skinny is 1 review + 1 fix round. More only on the user's explicit ask. |
 | "The skinny spec is risky, I'll switch to full" | Say why in one line and ask. The user switches, never you. |
-| "Codex is out, I'll have Sonnet build it" | Stop and ask the user. |
+| "Codex is at 90% / hit its limit, I'll stop and ask" | No: hand over to Opus per Step 5. Only a logged-out Codex stops. |
 | "I'll self-review the plan, I wrote it" | Author review never counts. Full: dispatch the plan review. Skinny: no plan review at all, and no self-review in its place. |
 | "Brainstorming says invoke writing-plans now" | Not inside guy-loop. Spec reviews come first. |

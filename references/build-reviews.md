@@ -22,9 +22,12 @@ SDD dir: `~/.claude/plugins/cache/claude-plugins-official/superpowers/<version>/
    (`bash <SDD>/scripts/task-brief <plan> <N>` prints it), the spec's Global
    Constraints, the builder's report, BASE/HEAD and the package path. It returns
    two verdicts: matches the spec, and is well built.
-4. **Fix round**: the builder fixes; then a fresh Sonnet with
-   `<SDD>/re-review-prompt.md` checks only that each finding was fixed and the
-   fix broke nothing (not a second full review). Repeat 4 until clean.
+4. **Fix round**: the builder fixes all findings in one round; then a fresh
+   Sonnet with `<SDD>/re-review-prompt.md` checks only that each finding was
+   fixed and the fix broke nothing. A second fix round needs the user
+   (attended) or ends the run `stopped:second-fix-round` (runner). After an
+   Opus takeover, the fix round follows rule 9 of
+   [opus-fallback.md](opus-fallback.md).
 5. **End of build**: offer Guy the final review below. Don't start it unasked.
 
 Rules:

@@ -107,14 +107,14 @@ If you install somewhere other than `~/.claude/skills/guy-loop`, the reviewer br
 
 ## How it works
 
-Step 0 asks full or skinny, collects the out-of-scope list and verified facts, and sets up the worktree; your answers become locked decisions from Step 1 on and grow every round. Step 1 writes the spec (full: brainstorm + grill me; skinny: quick questions and a risk check; no draft approval in either). Steps 2 and 4 dispatch the reviewers (skinny: one Opus reviewer in Step 2, and Step 4 is skipped). Step 3 writes the plan. Step 5 launches Codex through codex-use, whose model and effort dialog is the checkpoint. Step 6 reports spec path, verdicts, changes, open items and the Codex run id. Everything is in [SKILL.md](SKILL.md).
+Step 0 asks full or skinny, collects the out-of-scope list and verified facts, and sets up the worktree; your answers become locked decisions from Step 1 on and grow every round. Step 1 writes the spec (full: brainstorm + grill me; skinny: quick questions and a risk check; no draft approval in either). Steps 2 and 4 dispatch the reviewers (skinny: one Opus reviewer in Step 2, and Step 4 is skipped). Step 3 writes the plan. Step 5 launches Codex through codex-use (Opus takes over at 90%), whose model and effort dialog is the checkpoint. Step 6 reports spec path, verdicts, changes, open items and the Codex run id. Everything is in [SKILL.md](SKILL.md).
 
 ## Safety
 
 - The build step runs Codex via codex-use **without a sandbox**. Read [codex-use's Safety section](https://github.com/guydotan55/codex-use#safety) before using this skill, and do not run the loop on untrusted repos, specs or plans.
 - Picking full pre-approves Opus spec rounds until one is clean, with no limit, plus 1 plan review; skinny pre-approves 1 Opus review. Opus reviews cost tokens.
 - Neither mode asks you to approve the written spec. The skinny loop sends that spec, its fixes and the plan to Codex without a second review. Use full for anything risky.
-- If Codex is logged out or out of credit, the loop stops and asks you. It does not switch to another builder.
+- If Codex is logged out, the loop stops and asks you. If Codex reaches 90% of its 5-hour or weekly limit, or hits the limit, an Opus builder finishes the build.
 
 See also [SECURITY.md](SECURITY.md).
 

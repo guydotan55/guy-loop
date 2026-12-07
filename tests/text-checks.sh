@@ -48,4 +48,20 @@ done
 rules="$(grep -cE '^[0-9]+\. ' "$FB" || true)"
 [ "$rules" -ge 12 ] || fail "$FB must state the fallback as 12 numbered rules (found $rules)"
 
+# 5. Only a logged-out Codex stops; one fix round per slice (plan task F2).
+grep -qF '| "Codex is at 90% / hit its limit, I'"'"'ll stop and ask" | No: hand over to Opus per Step 5. Only a logged-out Codex stops. |' references/red-flags.md \
+  || fail "references/red-flags.md: missing the 90% / limit-hit row"
+if grep -q "Repeat 4 until clean" references/build-reviews.md; then
+  fail "references/build-reviews.md still repeats the fix round until clean"
+fi
+has references/build-reviews.md 'A second fix round needs the user (attended) or ends the run `stopped:second-fix-round` (runner).'
+has README.md 'If Codex is logged out, the loop stops and asks you. If Codex reaches 90% of its 5-hour or weekly limit, or hits the limit, an Opus builder finishes the build.'
+has README.md '(Opus takes over at 90%)'
+grep -q '^## 0\.4\.0 - ' CHANGELOG.md || fail "CHANGELOG.md: missing the 0.4.0 entry"
+# Old "stop when Codex is out" text is gone. Built by concatenation so this file never matches itself.
+OLD='claude buil''der|sonnet bui''ld|out of cre''dit'
+old_hits="$(git grep -n -i -E "$OLD" -- ':!tests/' || true)"
+[ -z "$old_hits" ] || fail "old 'Codex is out' text still present:
+$old_hits"
+
 echo "TEXT CHECKS OK"
