@@ -38,15 +38,32 @@ Rules:
 ## Final review (Guy, 2026-12-07)
 
 One review of the whole branch once every slice is built, only after Guy says
-yes. Each slice reviewer saw one slice; this checks how they fit together.
+yes. Each slice reviewer saw one slice; this checks how they fit together. Its
+size follows the mode Guy picked at the start.
+
+`MERGE_BASE` = `git merge-base <base-branch> HEAD`. Build the package with
+`bash <SDD>/scripts/review-package <plan> <MERGE_BASE> <HEAD>`.
+
+### Skinny: one fresh Sonnet
+
+- **One slice only?** Skip the final review: that slice's review already read
+  the whole branch. Say so in the report instead of offering it.
+- **Otherwise** offer ONE fresh Sonnet worker with
+  `superpowers:requesting-code-review`'s `code-reviewer.md`, given the spec, the
+  plan and the package path. It checks bugs and "matches the spec" in one pass,
+  which is enough for a small build.
+- Not `/code-review`: a worker that runs it never reports (Rules above). No
+  adversarial: skinny's risk check already offers a switch to full for risky
+  work.
+- Findings then follow full steps 3-5 below.
+
+### Full: two lenses together
 
 1. **Risky?** If the branch touches logins or permissions, sending messages,
    deleting data, the database structure, or secrets, ask Guy to open the
    adversarial gate (below). Opened: adversarial-review joins step 2.
    Declined: skip it.
-2. **Run together**, over `MERGE_BASE..HEAD` (`MERGE_BASE` =
-   `git merge-base <base-branch> HEAD`); build the package with
-   `bash <SDD>/scripts/review-package <plan> <MERGE_BASE> <HEAD>`:
+2. **Run together**, over `MERGE_BASE..HEAD`, all from the same package:
    - **Code matches spec?** A fresh Opus worker with
      `superpowers:requesting-code-review`'s `code-reviewer.md`, given the spec,
      the plan and the package path.
