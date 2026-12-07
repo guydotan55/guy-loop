@@ -25,9 +25,7 @@ SDD dir: `~/.claude/plugins/cache/claude-plugins-official/superpowers/<version>/
 4. **Fix round**: the builder fixes; then a fresh Sonnet with
    `<SDD>/re-review-prompt.md` checks only that each finding was fixed and the
    fix broke nothing (not a second full review). Repeat 4 until clean.
-5. **End of build**: offer Guy one final whole-branch review on the most capable
-   model with `superpowers:requesting-code-review`'s `code-reviewer.md` (see
-   `<SDD>/references/final-review.md`). Don't start it unasked.
+5. **End of build**: offer Guy the final review below. Don't start it unasked.
 
 Rules:
 - The reviewer reads the brief itself. It must NOT invoke the `/code-review`
@@ -37,11 +35,39 @@ Rules:
   expensive one.
 - Read every verdict yourself before telling Guy (SKILL.md Rules).
 
+## Final review (Guy, 2026-12-07)
+
+One review of the whole branch once every slice is built, only after Guy says
+yes. Each slice reviewer saw one slice; this checks how they fit together.
+
+1. **Risky?** If the branch touches logins or permissions, sending messages,
+   deleting data, the database structure, or secrets, ask Guy to open the
+   adversarial gate (below). Opened: adversarial-review joins step 2.
+   Declined: skip it.
+2. **Run together**, over `MERGE_BASE..HEAD` (`MERGE_BASE` =
+   `git merge-base <base-branch> HEAD`); build the package with
+   `bash <SDD>/scripts/review-package <plan> <MERGE_BASE> <HEAD>`:
+   - **Code matches spec?** A fresh Opus worker with
+     `superpowers:requesting-code-review`'s `code-reviewer.md`, given the spec,
+     the plan and the package path.
+   - **Bugs?** The main session runs `/code-review high <branch>` itself, from
+     the build worktree. Never hand it to a worker (Rules above).
+   - **Adversarial**, only if step 1 opened it: a fresh Opus worker running
+     adversarial-review on the same package.
+3. **One list**: the main session merges the findings, checks each one, and
+   drops the false ones.
+4. **One fix round**: ONE fixer gets the whole list (not one per finding); then
+   a fresh Sonnet with `<SDD>/re-review-prompt.md` checks only those fixes. No
+   second fix round (`<SDD>/references/final-review.md`).
+5. **Leftovers** that still matter go to Guy to decide.
+
+`/code-review ultra` (cloud, billed) is Guy's own call; never start it.
+
 ## Never an adversarial review per slice
 
 The adversarial-review skill is for the spec and plan rounds (SKILL.md Steps 2
-and 4), and for one optional pass over the whole branch at the end, only when
-Guy asks for it.
+and 4), and for the final review (above): when the branch is risky and Guy
+opens the gate, or when he asks for it.
 
 Mechanical backstop: the PreToolUse hook `~/.claude/helpers/adversarial-gate.cjs`
 denies the `adversarial-review` skill and any Agent brief that asks for one

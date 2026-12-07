@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.2 - 2026-12-07
+
+- Final review (offered at the end of the build, run only on a yes) now has two lenses run together: a fresh Opus with `requesting-code-review`'s `code-reviewer.md` (does the code match the spec?) and `/code-review high` run by the main session (bugs). A risky branch (logins, sending, data deletion, DB structure, secrets) adds adversarial-review once Guy opens the gate. The main session merges and checks the findings, then one fixer and one scoped Sonnet re-review. `/code-review ultra` stays the user's call.
+
 ## 0.3.1 - 2026-12-02
 
 - Per-slice build reviews now use `superpowers:subagent-driven-development`'s reviewer brief (`task-reviewer-prompt.md`) on a fresh Sonnet, with `review-package` for the diff and `re-review-prompt.md` for fix rounds. Replaces the per-slice `/code-review`. The end-of-build offer is one whole-branch review with `requesting-code-review`'s `code-reviewer.md`.
