@@ -17,7 +17,7 @@ has seen an earlier round's reasoning.
 | Risk check | — | yes, can offer a switch to full |
 | Spec reviews | fresh Opus each round, until a round finds no Blocker or Major | exactly 1, fresh Opus |
 | Plan review | 1, fresh Opus | none |
-| Build | Codex via codex-use | Codex via codex-use |
+| Build | Codex via codex-use (Opus takes over at 90%) | Codex via codex-use (Opus takes over at 90%) |
 
 Requires [superpowers](https://github.com/obra/superpowers) (`brainstorming`,
 `writing-plans`), [adversarial-review](https://github.com/guydotan55/adversarial-review)
@@ -27,6 +27,7 @@ and [codex-use](https://github.com/guydotan55/codex-use).
 - [references/red-flags.md](references/red-flags.md) — thoughts that mean you're drifting off the loop.
 - [references/reviewer-brief.md](references/reviewer-brief.md) — the brief for every review dispatch.
 - [references/build-reviews.md](references/build-reviews.md) — per-slice Sonnet reviews during the build (subagent-driven-development's reviewer brief) and the final review at the end of the build.
+- [references/opus-fallback.md](references/opus-fallback.md) — the checks before every Codex launch, and the Opus builder that takes over at 90% Codex usage.
 
 ## Step 0. Entry
 
@@ -142,16 +143,22 @@ and wait.
 
 If anything is still waiting on the user, ask it in its own AskUserQuestion
 first. Then invoke `codex-use` in build mode, pointing it at the plan and spec
-inside the worktree; its model and effort dialog is the checkpoint. If
-preflight shows Codex is logged out or out of credit, stop and tell the user;
-don't switch to a Claude builder. Code reviews during the build follow
+inside the worktree; its model and effort dialog is the checkpoint. Read
+[references/opus-fallback.md](references/opus-fallback.md) before the first
+launch: a clean tree and a usage check come before every slice's launch and
+every `--resume`, and each is watched with `--usage-stop 90`.
+If preflight shows Codex is logged out, stop and tell the user. Usage ≥ 90%
+(5-hour or weekly) or a usage-limit hit → the Opus fallback in
+[references/opus-fallback.md](references/opus-fallback.md). Opus finishes only
+the slice it took over; the next slice goes back to Codex when known usage is
+under 90% or unknown. Code reviews during the build follow
 [references/build-reviews.md](references/build-reviews.md).
 
 ## Step 6. Report
 
 Short: the mode (and any skinny→full switch), spec path, verdicts per round,
-what changed, the user's decisions, deferrals, the plan path, and the Codex
-run id/status. Offer the final review (references/build-reviews.md, Final
+what changed, the user's decisions, deferrals, the plan path, the Codex
+run id/status and any Opus takeover line. Offer the final review (references/build-reviews.md, Final
 review) once the build finishes; don't start it unasked. Skinny or switched runs: say plainly the spec came from
 quick questions. Skinny: say the fixes and the plan weren't reviewed and give
 the single verdict.
