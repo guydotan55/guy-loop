@@ -1,6 +1,6 @@
 # guy-loop: build reviews
 
-Read this when the builder starts landing commits (Step 5) and before Step 2 (review gate).
+Read this when the builder starts landing commits (Step 5).
 
 ## Per-slice review (Guy, 2026-12-02)
 
@@ -60,16 +60,15 @@ size follows the mode Guy picked at the start.
 ### Full: two lenses together
 
 1. **Risky?** If the branch touches logins or permissions, sending messages,
-   deleting data, the database structure, or secrets, ask Guy to open the
-   adversarial gate (below). Opened: adversarial-review joins step 2.
-   Declined: skip it.
+   deleting data, the database structure, or secrets, ask Guy whether to add
+   adversarial-review. Yes: it joins step 2. No: skip it.
 2. **Run together**, over `MERGE_BASE..HEAD`, all from the same package:
    - **Code matches spec?** A fresh Opus worker with
      `superpowers:requesting-code-review`'s `code-reviewer.md`, given the spec,
      the plan and the package path.
    - **Bugs?** The main session runs `/code-review high <branch>` itself, from
      the build worktree. Never hand it to a worker (Rules above).
-   - **Adversarial**, only if step 1 opened it: a fresh Opus worker running
+   - **Adversarial**, only if Guy said yes in step 1: a fresh Opus worker running
      adversarial-review on the same package.
 3. **One list**: the main session merges the findings, checks each one, and
    drops the false ones.
@@ -84,15 +83,7 @@ size follows the mode Guy picked at the start.
 
 The adversarial-review skill is for the spec and plan rounds (SKILL.md Steps 2
 and 4), and for the final review (above): when the branch is risky and Guy
-opens the gate, or when he asks for it.
-
-Mechanical backstop: the PreToolUse hook `~/.claude/helpers/adversarial-gate.cjs`
-denies the `adversarial-review` skill and any Agent brief that asks for one
-unless `~/.claude/adversarial-review.ok` exists and is under 6 hours old. Only
-Guy creates it (`! touch ~/.claude/adversarial-review.ok` from his prompt). So
-before Step 2 (and again before any later review round if more than 6 hours
-passed) ask Guy to open the gate; never touch the file yourself, never reword a
-brief to slip past the hook.
+says yes, or when he asks for it.
 
 Why: on 2026-11-12 the organic-comments build ran a full adversarial review
 after every one of 4 slices (8 passes, ~150 dispatches in the session) because

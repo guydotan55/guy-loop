@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3 - 2026-12-08
+
+- The adversarial-review gate is gone: no file to open before a review round. A risky branch's final review now asks Guy directly whether to add adversarial-review.
+
 ## 0.3.2 - 2026-12-07
 
 - Final review (offered at the end of the build, run only on a yes) now has two lenses run together: a fresh Opus with `requesting-code-review`'s `code-reviewer.md` (does the code match the spec?) and `/code-review high` run by the main session (bugs). A risky branch (logins, sending, data deletion, DB structure, secrets) adds adversarial-review once Guy opens the gate. The main session merges and checks the findings, then one fixer and one scoped Sonnet re-review. `/code-review ultra` stays the user's call. Skinny gets a light version: one fresh Sonnet with `code-reviewer.md` (bugs + spec in one pass), skipped when the build was a single slice.
