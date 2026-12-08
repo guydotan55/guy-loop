@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.4.0 - 2026-12-08
+
+- Codex → Opus fallback in Step 5 (new `references/opus-fallback.md`). When Codex reaches 90% of its 5-hour or weekly usage limit, or hits the limit, an Opus builder finishes the slice Codex was on: Codex stops after its next commit (max 20 min), `codex-handover.sh` saves its unfinished work, and one fresh Opus agent builds each remaining task. Every later slice checks usage again and goes back to Codex when it is under 90% or unknown. Only a logged-out Codex still stops the loop. Needs codex-use with `--usage-stop`, `codex-handover.sh` and usage in preflight.
+- Per-slice build reviews get one fix round. A second one needs the user (attended) or ends the run `stopped:second-fix-round` (runner).
+
 ## 0.3.3 - 2026-12-08
 
 - The adversarial-review gate is gone: no file to open before a review round. A risky branch's final review now asks Guy directly whether to add adversarial-review.
