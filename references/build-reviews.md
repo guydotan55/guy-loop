@@ -28,7 +28,10 @@ SDD dir: `~/.claude/plugins/cache/claude-plugins-official/superpowers/<version>/
    (attended) or ends the run `stopped:second-fix-round` (runner). After an
    Opus takeover, the fix round follows rule 9 of
    [opus-fallback.md](opus-fallback.md).
-5. **End of build**: offer Guy the final review below. Don't start it unasked.
+5. **End of build**: the final review below. Start it yourself when the run is
+   autonomous or unattended (nobody to answer), or when Guy said to run the loop
+   all the way ("all the way", "to the end", "autonomous", "don't wait for me").
+   Otherwise offer it; don't start it unasked.
 
 Rules:
 - The reviewer reads the brief itself. It must NOT invoke the `/code-review`
@@ -40,8 +43,10 @@ Rules:
 
 ## Final review (Guy, 2026-12-07)
 
-One review of the whole branch once every slice is built, only after Guy says
-yes. Each slice reviewer saw one slice; this checks how they fit together. Its
+One review of the whole branch once every slice is built. It starts by itself
+in an autonomous or unattended run, or when Guy said to run the loop all the way
+("all the way", "to the end", "autonomous", "don't wait for me"). In every other
+case, offer it and start only after Guy says yes. Each slice reviewer saw one slice; this checks how they fit together. Its
 size follows the mode Guy picked at the start.
 
 `MERGE_BASE` = `git merge-base <base-branch> HEAD`. Build the package with
@@ -51,7 +56,7 @@ size follows the mode Guy picked at the start.
 
 - **One slice only?** Skip the final review: that slice's review already read
   the whole branch. Say so in the report instead of offering it.
-- **Otherwise** offer ONE fresh Sonnet worker with
+- **Otherwise** (start or offer, as above) ONE fresh Sonnet worker with
   `superpowers:requesting-code-review`'s `code-reviewer.md`, given the spec, the
   plan and the package path. It checks bugs and "matches the spec" in one pass,
   which is enough for a small build.
@@ -64,8 +69,11 @@ size follows the mode Guy picked at the start.
 
 1. **Risky?** If the branch touches logins or permissions, sending messages,
    deleting data, the database structure, or secrets, ask Guy whether to add
-   adversarial-review. Yes: it joins step 2. No: skip it.
-2. **Run together**, over `MERGE_BASE..HEAD`, all from the same package:
+   adversarial-review. Yes: it joins step 2. No: skip it. In an "all the way"
+   run, ask while the other two lenses are already running; don't hold them for
+   the answer. With nobody to answer (unattended), skip it and say so in the
+   report.
+2. **Run together** (start the two always-on lenses right away), over `MERGE_BASE..HEAD`, all from the same package:
    - **Code matches spec?** A fresh Opus worker with
      `superpowers:requesting-code-review`'s `code-reviewer.md`, given the spec,
      the plan and the package path.

@@ -158,8 +158,10 @@ under 90% or unknown. Code reviews during the build follow
 
 Short: the mode (and any skinny→full switch), spec path, verdicts per round,
 what changed, the user's decisions, deferrals, the plan path, the Codex
-run id/status and any Opus takeover line. Offer the final review (references/build-reviews.md, Final
-review) once the build finishes; don't start it unasked. Skinny or switched runs: say plainly the spec came from
+run id/status and any Opus takeover line. Final review (references/build-reviews.md, Final
+review) once the build finishes: start it yourself when the run is autonomous or unattended, or when the user said
+to run the loop all the way ("all the way", "to the end", "autonomous", "don't wait for me"). Otherwise offer it;
+don't start it unasked. Skinny or switched runs: say plainly the spec came from
 quick questions. Skinny: say the fixes and the plan weren't reviewed and give
 the single verdict.
 
