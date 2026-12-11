@@ -94,7 +94,10 @@ fields of the question. Record a consultant answer with
 `<ledger> question-set --run <id> --qid <qid> status='"settled"' answer=<json> source='"session"' answered_by='"consultant"' label='"<label>"' reason='"<reason>"' basis='"<grounded|guess>"' sources=<json list> written_by_session='"<session id>"'`
 and a default with
 `<ledger> question-set --run <id> --qid <qid> status='"settled"' answer=<json> source='"session"' answered_by='"default"' reason='"no consultant answer"' written_by_session='"<session id>"'`
-(`<session id>` = `$CLAUDE_CODE_SESSION_ID`). The PR's Decisions block reads
+(`<session id>` = `$CLAUDE_CODE_SESSION_ID`). A value with an apostrophe
+closes the single quotes around it: write the over-cap label
+`label='"consultant (Fable, over cap with Guy'\''s OK)"'`, and the same
+`'\''` for an apostrophe in any answer. The PR's Decisions block reads
 these fields (section 13).
 
 **Caller duty.** A missing or invalid block → re-dispatch once with
@@ -149,7 +152,9 @@ its output stays in the transcript:
 4. `<ask_human> run-start --run <id> --machine mac|server` → prints
    `guy-loop run <id> (ledger <path>)`. Exit 4 (macOS: local part done, the
    remote is down) → `<ledger> outage-open --run <id> --verb run-start --error "<its stderr line>"`
-   and go on; the CLI queues the call and replays it.
+   and go on; the CLI queues the call and replays it. The error line stays
+   in the ledger: a public PR's Decisions block prints only the verb and the
+   times.
 
 Then, still before the mode question:
 - **Beat loop**: one Bash `run_in_background` call
@@ -216,11 +221,18 @@ step and a stop point), optional `batch`. Irreversible extras: section 10.
 `<ledger> question-add --run <id> --qid <qid> --kind <kind> --deadline <epoch> [--batch <b>]`
 (deadline = now + the minutes, pushed out by any overlap with the quiet window,
 section 11), then the code with `<ledger> question-set --run <id> --qid <qid> code='"<code>"'`.
+An irreversible question is recorded after its `ask` instead (section 10).
 
 `ask` exits: 0 = sent, the code on stdout. 3 = queued: the code on line 1,
 `queued_reason: window|bridge` on line 2; wait on the code as usual (section
-11 for `bridge`). 5 = `expired` (section 10). Any other non-zero = an outage
-(section 11).
+11 for `bridge`). 5 = `expired` (section 10). 1 with a line that says
+`the daemon refused ask:` (e.g. `bad q: bad call 1 files entry`), `is not
+JSON` or `must hold a JSON object` = **refused**: the q.json or the run is
+wrong, not the link. Never an outage, never on the 15-minute retry: fix the
+q.json as the line says and run `ask` once more. A second refusal, or one
+not about the q.json (`run … has ended`, the code cap) → `<ledger> list-add --run <id> --field warnings --text "<the line>"`
+and go on as if the user were silent at the question's deadline. 2 = usage:
+fix the command. Any other non-zero = an outage (section 11).
 
 **Sources** (all of them go this way): the mode question; brainstorm and
 grill questions; the skinny risk check; Step 2 and Step 4 triage (Hard
@@ -452,15 +464,26 @@ head now), `pr_url` (null before the PR) and `calls`: the ordered exact calls
 the yes approves, each `{"tool": "Bash", "command": "<full command>"}` or
 `{"tool": "<MCP tool name>", "arguments": {…}}`, plus `files: [{path,
 sha256}]` for every file the call executes (a script, a SQL file;
-absolute paths). No
+absolute paths). Each entry is exactly `{path, sha256}`, the sha256 from
+`shasum -a 256 <file>` (the first word); an entry without it is refused. A
+top-level `files` list in the q.json applies to every call. No
 unhashed indirection: a call that runs a file lists it. Numbers in arguments
 are whole numbers only; a call with a fraction can't be approved by hash. The
 CLI makes the two-option poll and adds the branch-head, scripts and
 unreviewed-PR lines. The chat text shows every call and asks for
 `q-xxxxx yes` or `q-xxxxx no` (the real code) instead of a letter, and says in
-one sentence that the yes covers all N listed calls. Keep the `q.json`; then
-`<ledger> question-add --run <id> --qid <qid> --kind irreversible --deadline <epoch> --q-file <q.json> --code <code> --asked-at <epoch>`
-stores each call's hash and file hashes (never compute them yourself).
+one sentence that the yes covers all N listed calls. Keep the `q.json`. After
+`ask` gives the code, read the daemon's expiry with
+`<ask_human> lookup <code> --run <id>` (its `expires_at`: the ask + 24 hours,
+pushed out by any overlap with the quiet window), then
+`<ledger> question-add --run <id> --qid <qid> --kind irreversible --deadline <epoch> --q-file <q.json> --code <code> --asked-at <epoch> --expires-at <its expires_at>`.
+It stores each call's canonical hash (never compute call hashes yourself)
+and copies the file hashes from the q.json. With no code yet (an outage ask),
+leave out `--code` and pass `--expires-at` = the ask + 24 hours pushed out by
+its overlap with the quiet window, as for a deadline (section 11); once the
+code appears, copy `lookup`'s value in (outage asks, below). The ledger's
+`expires_at` is always the daemon's: the checklist, `wait-window --until`
+and the park all read it.
 
 **Silence.** 1 hour without an answer → skip the step in the ledger only
 (`<ledger> skip --run <id> --text "<step>: no answer in 1 h"`), finish the
@@ -562,18 +585,22 @@ after it. At the deadline the step is skipped, "couldn't run". Before the PR,
 `<qid> yes` / `<qid> no`; store the answer in the ledger. Retry
 `<ask_human> ask --run <id> --qid <qid> --file <q.json> --asked-at <asked_at>`
 (plus `--chat-answer yes|no` once the user answered) at most every 15
-minutes; the beat loop retries too. Stop when the calls ran, at `expires_at`,
-or once the question is settled. `ask` exit 5 = `expired`: the 24 hours are
-over; skip the step. When a code first appears (`lookup --qid`), record it,
+minutes (not after a refusal, section 5); the beat loop retries too. Stop
+when the calls ran, at `expires_at`, or once the question is settled. `ask`
+exit 5 = `expired`: the 24 hours are over; skip the step. When a code first
+appears (`lookup --qid`), record it and its expiry with
+`<ledger> question-set --run <id> --qid <qid> code='"<code>"' irreversible.expires_at=<lookup's expires_at>`,
 send the chat answer with `answer <code> --source chat --text yes|no`, then
 run `ask --qid <qid> --file <q.json>` once in the foreground and re-post the
 chat text with the code.
 
 ## 11. Degraded mode
 
-**Outages.** Only `ask` failures open an outage. `ask` non-zero other than 3
-and 5 → `<ledger> outage-open --run <id> --verb ask --error "<its stderr line>"`,
-keep the question in the chat and run session timers. `ask` exit 3 is not an
+**Outages.** Only `ask` failures open an outage. `ask` non-zero other than 3,
+5, a refusal and a usage error (section 5) → `<ledger> outage-open --run <id> --verb ask --error "<its stderr line>"`,
+keep the question in the chat and run session timers. The error line stays
+in the ledger: a public PR's Decisions block prints only the verb and the
+times (`bridge down (queued)` as is). `ask` exit 3 is not an
 outage for the clocks: wait on the code as usual. With
 `queued_reason: bridge`, still record
 `<ledger> outage-open --run <id> --verb ask --error "bridge down (queued)"`
@@ -660,10 +687,14 @@ repeat `ask` with the same `--qid` is safe.
    (`<base>` = the branch's base; after the first push, `origin/<branch>`). It
    prints `{exact, shape}` and never the terms.
    - **Exact hits**: `privacy-scan.py fix --base <base> --terms … --ledger … --message "<clean commit message>"`
-     redacts to `<redacted>` and squashes (never a force push); exit 1 = still
-     dirty, don't push. Then run the project's verify command again on the
-     rebuilt branch. Never push an exact hit. An exact privacy hit in the
-     branch name: rename the branch before the push.
+     redacts to `<redacted>` in the files the branch changed and squashes
+     onto the merge base with `<base>`, or onto `origin/<branch>` once pushed
+     (never a force push); exit 1 = still dirty, don't push. Record each
+     redaction from its output with
+     `<ledger> list-add --run <id> --field privacy_redactions --text "<term_sha256>: <files>"`.
+     Then run the project's verify command again on the rebuilt branch.
+     Never push an exact hit. An exact privacy hit in the branch name: rename
+     the branch before the push.
    - **Shape hits** are pushed and listed for the user: in the ledger
      (`list-add --field shape_hits`), the 🔵 and any 🔴 sent while they are
      open. Never rewritten.
@@ -671,6 +702,14 @@ repeat `ask` with the same `--qid` is safe.
      minutes) with fixed options: A (recommended) "don't push; end with ⚪
      'not pushed: privacy terms file missing', branch kept locally"; B "I
      fixed the file, check again". Silence → A, never the consultant.
+   - **Any other non-zero exit of privacy-scan.py** (2 usage, 3 runtime
+     error such as a dirty tree or `origin/<branch>` not an ancestor of
+     HEAD, `fix` exit 1): don't push and don't post. Record it with
+     `<ledger> list-add --run <id> --field warnings --text "privacy-scan <verb> exit <n>: <its stderr line>"`
+     and tell the user with
+     `<ask_human> notify --run <id> --type alert --text "privacy-scan <verb> exit <n>; not pushed"`.
+     Fix the cause and scan again; if it can't be fixed, end as exit 4's A
+     (not pushed, branch kept locally).
    - **Already public**: when the terms list or the consultant sources grow
      after the first push, scan `--base <base> --upto origin/<branch>`. Each
      new (term, commit) hit gets one 🔴 alert, "already public in <commit>;
@@ -680,7 +719,9 @@ repeat `ask` with the same `--qid` is safe.
      commits.
 3. **PR text** (public repo): write the title and body to a file and run
    `privacy-scan.py text --file <f> --terms … --ledger …` before
-   `gh pr create`, and before every `gh pr comment` and PR edit.
+   `gh pr create`, and before every `gh pr comment` and PR edit. Exit 1 =
+   an exact hit in the text: rewrite it without the term and run `text`
+   again; never post it. Any other non-zero: as in 2.
 4. **PR body**: the output of
    `python3 ~/.claude/skills/guy-loop/scripts/decisions-block.py --ledger <ledger path> --visibility public|private --sync-refused <B>/<id>.sync-refused.jsonl`
    first, then the usual summary.

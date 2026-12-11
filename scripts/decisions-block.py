@@ -15,7 +15,10 @@ in this order:
     Skipped steps              the ledger's skipped texts
     Majors left by consultant
     Disputed, not fixed
-    Outages                    every window, open or closed
+    Outages                    every window, open or closed (public: the
+                               verb and the times only, plus the fixed
+                               `bridge down (queued)`; private adds the
+                               CLI's error line)
     Old worktrees (option A)
     Shape hits to check
     Refused sync items         from F, the CLI's <run-id>.sync-refused.jsonl
@@ -25,9 +28,9 @@ in this order:
 Who answered: `Guy`; a consultant answer as `<label> — <reason> (<basis>)`;
 `default — no consultant answer`. Private adds the answer's source, its
 `sources` and the session id that wrote it. Public never prints them, and
-every consultant source, its basename and every writing session id is
-replaced with `<redacted>` anywhere in the output; the home folder becomes
-`~`. Run privacy-scan.py text on the PR body all the same.
+every term privacy-scan.py takes from the ledger (each consultant source's
+bare value and basename, each writing session id) is replaced with
+`<redacted>` anywhere in the output; the home folder becomes `~`. Run privacy-scan.py text on the PR body all the same.
 
 Whether an irreversible call ran comes from <run-id>.ran.jsonl in the state
 dir, as `ledger.py show` reads it.
@@ -197,7 +200,7 @@ def not_done(l: Dict[str, Any], ran: Set[Tuple[str, int]]) -> List[str]:
         if a == 'no':
             state = 'answered No, never runs'
         elif a == 'yes':
-            state = 'answered yes, not run yet'
+            state = 'answered yes, not run'
         else:
             state = 'no answer yet; a yes before %s still runs it' % utc(irr.get('expires_at'))
         if k:
@@ -218,12 +221,20 @@ def not_done(l: Dict[str, Any], ran: Set[Tuple[str, int]]) -> List[str]:
 
 # -- Outages, refused sync items ---------------------------------------------------
 
-def outages(l: Dict[str, Any]) -> List[str]:
+BRIDGE_QUEUED = 'bridge down (queued)'      # the one fixed error text public mode shows
+
+
+def outages(l: Dict[str, Any], private: bool) -> List[str]:
+    """Every outage window. Public prints only the verb and the times (the CLI's
+    raw error line can name a host), except the fixed bridge text."""
     rows = [o for o in l['outages'] if isinstance(o, dict)]
     rows.sort(key=lambda o: o['from'] if L._is_int(o.get('from')) else 0)
     out = []
     for o in rows:
-        line = '%s: %s, from %s' % (one_line(o.get('verb')), one_line(o.get('error')), utc(o.get('from')))
+        error = one_line(o.get('error'))
+        if not private and error != BRIDGE_QUEUED:
+            error = 'outage'
+        line = '%s: %s, from %s' % (one_line(o.get('verb')), error, utc(o.get('from')))
         if o.get('to') is None:
             line += ', still open'
         else:
@@ -266,7 +277,7 @@ def build(l: Dict[str, Any], private: bool, refused_file: Optional[str]) -> str:
     rows: Dict[str, List[str]] = {
         'Decisions': decisions(l, private),
         'Not done / still to do': not_done(l, ran),
-        'Outages': outages(l),
+        'Outages': outages(l, private),
         'Refused sync items': refused(refused_file),
     }
     for name, field in TEXT_SECTIONS.items():
@@ -284,10 +295,6 @@ def build(l: Dict[str, Any], private: bool, refused_file: Optional[str]) -> str:
 def scrub(text: str, l: Dict[str, Any]) -> str:
     """Public: no consultant source, basename or session id, and no home folder."""
     terms = PS.ledger_terms(l)
-    for q in l['questions']:
-        s = q.get('written_by_session') if isinstance(q, dict) else None
-        if isinstance(s, str):
-            terms.add(s.strip())
     # The block folds whitespace (one_line), so redact each term's folded form too.
     terms |= set(one_line(t) for t in terms)
     text = PS.redact(text, PS.order_terms(terms))

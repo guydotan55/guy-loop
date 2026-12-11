@@ -97,6 +97,18 @@ for s in '~/.claude/guy-loop.local.md' 'consultant_register' 'privacy_terms' \
          "<ledger> privacy-alert-add --run <id> --json '{\"term_sha256\": \"<sha>\", \"commit\": \"<commit>\"}'"; do
   has "$AU" "$s"
 done
+# Final review fixes: the daemon's expiry in the ledger, hashed files, the
+# refused ask, the apostrophe label, privacy-scan's other exits, redactions.
+for s in '--expires-at <its expires_at>' 'lookup <code> --run <id>' 'shasum -a 256 <file>' \
+         'the daemon refused ask:' 'never on the 15-minute retry' \
+         "label='\"consultant (Fable, over cap with Guy'\\''s OK)\"'" \
+         'Any other non-zero exit of privacy-scan.py' 'list-add --run <id> --field privacy_redactions' \
+         'prints only the verb and the times'; do
+  has "$AU" "$s"
+done
+for s in 'scripts/privacy-scan.py' 'scripts/decisions-block.py' 'verbatim'; do
+  has CHANGELOG.md "$s"
+done
 
 # 7. SKILL.md third mode, red flags, README, CHANGELOG (plan task G5).
 SK=SKILL.md

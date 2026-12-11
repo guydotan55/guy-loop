@@ -10,7 +10,7 @@ model never hand-writes ledger JSON. The ask-human CLI reads the same file
     ledger.py set --run R key=<json>...
     ledger.py progress --run R --step S
     ledger.py question-add --run R --qid Q --kind K --deadline E [--code C]
-                           [--q-file F] [--batch B] [--asked-at A]
+                           [--q-file F] [--batch B] [--asked-at A] [--expires-at X]
     ledger.py question-set --run R --qid Q key=<json>...
     ledger.py outage-open --run R --verb V --error E
     ledger.py outage-close --run R
@@ -27,7 +27,14 @@ Rules:
   every write drops a `ran` key found in the file.
 - An irreversible question stores the canonical sha256 of every call of its
   saved question file (q.json `calls`) plus each call's `files[]`, the
-  ask-time copy that the pre-step check re-hashes against.
+  ask-time copy that the pre-step check re-hashes against. Every file entry
+  needs its own `sha256` (the daemon refuses one without); the q.json's
+  top-level `files` apply to every call and are folded into each call's list,
+  as the daemon reads them.
+- An irreversible question's `expires_at` is the daemon's (`lookup <code>`:
+  ask time + 24 h, pushed out by the quiet window). `--expires-at` is required
+  with `--code`; without a code (an outage ask) it defaults to asked_at + 24 h
+  until the code's value replaces it (`question-set irreversible.expires_at=`).
 - Python 3.9 stdlib only. Exit 0 ok, 1 runtime error, 2 usage or refused input.
 """
 from __future__ import annotations
@@ -44,7 +51,7 @@ import sys
 import tempfile
 import time
 from pathlib import Path
-from typing import Any, Dict, Iterator, List, Mapping, Optional, Set, Tuple, Union
+from typing import Any, Dict, Iterator, List, Mapping, Optional, Set, Tuple
 
 VERSION = 1
 MACHINES = ('mac', 'server')
@@ -62,7 +69,7 @@ TEXT_LISTS = ('privacy_redactions', 'shape_hits', 'still_to_do', 'not_done', 'ol
               'majors_left', 'disputed_not_fixed', 'leftover_minors', 'warnings')
 # Keys `set` refuses: identity, and the two fields only `progress` writes.
 SET_REFUSED = ('version', 'run_id', 'updated_at', 'step')
-EXPIRY_S = 86400        # an irreversible approval lives 24 h (window overlap is added later via question-set)
+EXPIRY_S = 86400        # fallback only: the daemon's expires_at adds the quiet-window overlap
 OPEN = 'open'
 RAN = 'ran'
 RUN_ID_RE = re.compile(r'run-[0-9]{8}-[0-9]{4}-[0-9a-f]{4}')
@@ -92,7 +99,6 @@ class LedgerError(Exception):
 MAX_SAFE_INT = 2 ** 53 - 1
 _MCP_TOOL = re.compile(r'mcp__[A-Za-z0-9_-]+')       # used with fullmatch (no `$` newline gap)
 _SURROGATE = re.compile('[\ud800-\udfff]')
-_READ_CHUNK = 1 << 20
 
 
 class NotCanonical(ValueError):
@@ -170,17 +176,6 @@ def canonical_bytes(call: dict) -> bytes:
 
 def call_hash(call: dict) -> str:
     return hashlib.sha256(canonical_bytes(call)).hexdigest()
-
-
-def file_sha256(path: Union[str, 'os.PathLike[str]']) -> str:
-    h = hashlib.sha256()
-    with open(path, 'rb') as f:
-        while True:
-            chunk = f.read(_READ_CHUNK)
-            if not chunk:
-                break
-            h.update(chunk)
-    return h.hexdigest()
 
 
 # -- paths ---------------------------------------------------------------------------
@@ -453,7 +448,28 @@ def _question(l: Dict[str, Any], qid: str) -> Dict[str, Any]:
     raise Refused('no question %r in run %s' % (qid, l['run_id']))
 
 
-def _irreversible_block(q_file: str, asked_at: int) -> Dict[str, Any]:
+def _file_entries(raw: Any, where: str) -> List[Dict[str, str]]:
+    """q.json file entries, checked as the daemon checks them: exactly {path, sha256},
+    an absolute path and a lowercase hex sha256 (`shasum -a 256 <file>`)."""
+    if raw is None:
+        return []
+    if not isinstance(raw, list):
+        raise Refused('%s is not a list' % where)
+    out = []
+    for f in raw:
+        if not isinstance(f, dict) or not isinstance(f.get('path'), str) or not f['path'].startswith('/'):
+            raise Refused('%s: each file needs an absolute path' % where)
+        if 'sha256' not in f:
+            raise Refused('%s: %s has no sha256 (compute it with shasum -a 256)' % (where, f['path']))
+        if not isinstance(f['sha256'], str) or not SHA_RE.fullmatch(f['sha256']):
+            raise Refused('%s: bad sha256 for %s' % (where, f['path']))
+        if set(f) != {'path', 'sha256'}:
+            raise Refused('%s: a file entry is exactly {path, sha256}' % where)
+        out.append({'path': f['path'], 'sha256': f['sha256']})
+    return out
+
+
+def _irreversible_block(q_file: str, asked_at: int, expires_at: int) -> Dict[str, Any]:
     path = os.path.abspath(q_file)
     try:
         with open(path, 'rb') as f:
@@ -471,6 +487,7 @@ def _irreversible_block(q_file: str, asked_at: int) -> Dict[str, Any]:
     raw_calls = qj.get('calls')
     if not isinstance(raw_calls, list) or not raw_calls:
         raise Refused('%s has no calls' % path)
+    top_files = _file_entries(qj.get('files'), 'files')
     calls = []
     for n, c in enumerate(raw_calls, 1):
         if not isinstance(c, dict):
@@ -480,22 +497,12 @@ def _irreversible_block(q_file: str, asked_at: int) -> Dict[str, Any]:
             sha = call_hash(call)
         except NotCanonical as e:
             raise Refused('call %d has no canonical form: %s' % (n, e)) from None
-        files = []
-        raw_files = c.get('files') or []
-        if not isinstance(raw_files, list):
-            raise Refused('call %d files is not a list' % n)
-        for f in raw_files:
-            if not isinstance(f, dict) or not isinstance(f.get('path'), str) or not f['path'].startswith('/'):
-                raise Refused('call %d: each file needs an absolute path' % n)
-            fsha = f.get('sha256')
-            if fsha is None:
-                try:
-                    fsha = file_sha256(f['path'])
-                except OSError as e:
-                    raise Refused('call %d: cannot hash %s: %s' % (n, f['path'], e)) from None
-            elif not isinstance(fsha, str) or not SHA_RE.fullmatch(fsha):
-                raise Refused('call %d: bad sha256 for %s' % (n, f['path']))
-            files.append({'path': f['path'], 'sha256': fsha})
+        # The call's own files, then the step's top-level ones (deduped), as the daemon reads them.
+        files, seen = [], set()
+        for f in _file_entries(c.get('files'), 'call %d files' % n) + top_files:
+            if (f['path'], f['sha256']) not in seen:
+                seen.add((f['path'], f['sha256']))
+                files.append(f)
         calls.append({'i': n, 'sha256': sha, 'files': files})
     step = qj.get('step') if isinstance(qj.get('step'), str) else qj.get('title')
     if not isinstance(step, str) or not step.strip():
@@ -507,7 +514,7 @@ def _irreversible_block(q_file: str, asked_at: int) -> Dict[str, Any]:
     if pr_url is not None and not isinstance(pr_url, str):
         raise Refused('%s: pr_url must be a string or null' % path)
     return {'step': step, 'branch': qj['branch'], 'commit': qj['commit'], 'pr_url': pr_url,
-            'expires_at': asked_at + EXPIRY_S, 'q_file': path, 'calls': calls}
+            'expires_at': expires_at, 'q_file': path, 'calls': calls}
 
 
 def _pid(arg: Optional[int]) -> int:
@@ -573,10 +580,18 @@ def cmd_progress(a: argparse.Namespace) -> int:
 def cmd_question_add(a: argparse.Namespace) -> int:
     asked_at = a.asked_at if a.asked_at is not None else _now()
     irr = None
+    if a.expires_at is not None and a.kind != 'irreversible':
+        raise Refused('--expires-at is only for an irreversible question')
     if a.kind == 'irreversible':
         if not a.q_file:
             raise Refused('an irreversible question needs --q-file')
-        irr = _irreversible_block(a.q_file, asked_at)
+        if a.code is not None and a.expires_at is None:
+            raise Refused("an irreversible question with a code needs --expires-at "
+                          "(the daemon's, from lookup <code> --run <id>)")
+        if a.expires_at is not None and a.expires_at <= asked_at:
+            raise Refused('--expires-at must be after the ask time')
+        irr = _irreversible_block(a.q_file, asked_at,
+                                  a.expires_at if a.expires_at is not None else asked_at + EXPIRY_S)
 
     def change(l):
         if any(q.get('qid') == a.qid for q in l['questions']):
@@ -702,6 +717,8 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument('--q-file', dest='q_file')
     s.add_argument('--batch')
     s.add_argument('--asked-at', dest='asked_at', type=int, help='epoch seconds (default: now)')
+    s.add_argument('--expires-at', dest='expires_at', type=int,
+                   help="irreversible: the daemon's expires_at (lookup <code>); required with --code")
     s.set_defaults(fn=cmd_question_add)
 
     s = sub.add_parser('question-set', help='set question fields: key=<json>')

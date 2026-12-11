@@ -12,11 +12,13 @@ Run inside the repo. `L` is the run ledger's path (scripts/ledger.py).
 visibility: prints `public` or `private` from `gh repo view --json
 visibility`. Any error, no remote or an odd answer prints `public`.
 
-Exact terms: the non-blank lines of the terms file, plus every consultant
-`sources` entry in the ledger (session ids, memory files) and the basename of
-each such entry. Matching is exact and case-sensitive. Terms shorter than 3
-characters are skipped; only their count is reported (stderr, and
-"short_terms_skipped" in the output).
+Exact terms: the non-blank lines of the terms file, plus, from the ledger,
+every consultant `sources` entry and its basename, and every
+`written_by_session`. A source written `recall:<id>`, `memory:<file>` or
+`item:<id>` adds the bare value (and its basename); `repo:<path>:<line>`
+points into the repo itself and adds nothing. Matching is exact and
+case-sensitive. Terms shorter than 3 characters are skipped; only their
+count is reported (stderr, and "short_terms_skipped" in the output).
 
 Shape patterns: UUID-like, phone-like, a home folder path, the chat app's
 user and group ids, `@lid`. Shape hits are listed for the user, never changed.
@@ -27,13 +29,18 @@ branch name. Prints
     {"exact": [{"term_sha256", "commit", "where": "diff|message|branch"}],
      "shape": [{"pattern", "commit", "where", "excerpt"}]}
 A branch hit has commit null. Output never contains a term: exact hits carry
-only the term's sha256, and every term in an excerpt is `<redacted>`.
+only the term's sha256, and every term in an excerpt or a file name is
+`<redacted>` (the hex fields commit, term_sha256 and squash_base are printed
+whole).
 
-fix: replaces every exact term in the tracked files with `<redacted>`, then
-squashes onto the squash base (`origin/<branch>` when that exists, else B;
-never a pushed commit, so the push needs no force) with one commit whose
-message is M, then scans squash-base..HEAD again and prints that scan plus
-{"squash_base", "redacted": [{"term_sha256", "files"}], "unfixable": […]}.
+fix: replaces every exact term with `<redacted>` in the tracked files the
+branch changed (merge-base(B, HEAD)..HEAD; files the branch never touched
+stay as the base has them), then squashes onto the squash base with one
+commit whose message is M. The squash base is `origin/<branch>` when that
+exists (exit 3 if it is not an ancestor of HEAD), else the merge base of B
+and HEAD, so newer commits on B are never reverted; never a pushed commit,
+so the push needs no force. Then it scans squash-base..HEAD again and
+prints that scan plus {"squash_base", "redacted": [{"term_sha256", "files"}], "unfixable": […]}.
 The work tree must have no uncommitted changes to tracked files. Symlinks
 (the file or a folder on its way) are never followed, and a file with NUL
 bytes is never rewritten: it is listed under "unfixable" and fix exits 1. A
@@ -49,7 +56,8 @@ Exit codes:
        push or post
     2  usage
     3  runtime error (not a repo, bad ref, unreadable ledger or file, dirty
-       work tree for fix, a git command failed or timed out): do not push
+       work tree for fix, origin/<branch> not an ancestor of HEAD, a git
+       command failed or timed out): do not push
        or post. Each git call times out after PRIVACY_SCAN_GIT_TIMEOUT
        seconds (default 300).
     4  terms file missing or unreadable ("terms file missing")
@@ -126,16 +134,30 @@ def load_terms(terms_file: str, ledger_file: str) -> Tuple[List[str], int]:
     return order_terms(terms - short), len(short)
 
 
+SOURCE_PREFIXES = ('recall:', 'memory:', 'item:')     # the bare value after these is private
+PUBLIC_SOURCE = 'repo:'                                 # repo:<path>:<line> points into the repo itself
+
+
 def ledger_terms(ledger: Dict[str, Any]) -> Set[str]:
-    """Every consultant `sources` entry of the ledger and its basename."""
+    """Every consultant `sources` value of the ledger (prefix stripped) and its
+    basename, and every `written_by_session`."""
     terms: Set[str] = set()
     for q in ledger.get('questions') or []:
         if not isinstance(q, dict):
             continue
+        w = q.get('written_by_session')
+        if isinstance(w, str):
+            terms.add(w.strip())
         for s in q.get('sources') or []:
             if not isinstance(s, str):
                 continue
             s = s.strip()
+            if s.startswith(PUBLIC_SOURCE):
+                continue
+            for p in SOURCE_PREFIXES:
+                if s.startswith(p):
+                    s = s[len(p):].strip()
+                    break
             terms.add(s)
             terms.add(os.path.basename(s.rstrip('/')))
     return terms
@@ -157,14 +179,18 @@ def redact(s: str, terms: Sequence[str]) -> str:
     return s
 
 
+HEX_FIELDS = ('commit', 'term_sha256', 'squash_base')   # never text: printed whole
+
+
 def clean(obj: Any, terms: Sequence[str]) -> Any:
-    """Every string in the output passes through redact()."""
+    """Every output string passes through redact(), except the hex fields."""
     if isinstance(obj, str):
         return redact(obj, terms)
     if isinstance(obj, list):
         return [clean(v, terms) for v in obj]
     if isinstance(obj, dict):
-        return {k: clean(v, terms) for k, v in obj.items()}
+        return {k: v if k in HEX_FIELDS and isinstance(v, str) else clean(v, terms)
+                for k, v in obj.items()}
     return obj
 
 
@@ -320,11 +346,15 @@ def _write_beside(path: str, data: bytes, mode: int) -> None:
         raise
 
 
-def redact_tracked(terms: Sequence[str]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
-    """Redact terms in tracked regular files. Returns (redacted, unfixable): files
-    with NUL bytes are never rewritten and come back as unfixable."""
+def redact_tracked(terms: Sequence[str], since: str) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Redact terms in the tracked regular files changed in since..HEAD. Returns
+    (redacted, unfixable): files with NUL bytes are never rewritten and come
+    back as unfixable."""
     top = os.path.realpath(git('rev-parse', '--show-toplevel').strip())
-    names = [n for n in git('ls-files', '-z').split('\0') if n]
+    tracked = set(n for n in git('ls-files', '-z').split('\0') if n)
+    changed = git('-c', 'core.quotePath=false', 'diff', '--name-only', '-z', '--no-renames',
+                  '--no-ext-diff', since, 'HEAD').split('\0')
+    names = sorted(set(n for n in changed if n) & tracked)
     enc = [(t, t.encode('utf-8')) for t in terms]
     per_term: Dict[str, List[str]] = {}
     unfixable: Dict[str, List[str]] = {}
@@ -357,10 +387,18 @@ def cmd_fix(a: argparse.Namespace) -> int:
         raise Fail(3, 'HEAD is not on a branch')
     if git('status', '--porcelain', '--untracked-files=no').strip():
         raise Fail(3, 'uncommitted changes to tracked files; commit them first')
+    head = resolve('HEAD')
+    fork = git('merge-base', resolve(a.base), head, check=False).strip()
+    if not fork:
+        raise Fail(3, 'no merge base with the base ref')
     remote = 'refs/remotes/origin/' + branch
-    squash_ref = remote if git_ok('rev-parse', '--verify', '--quiet', remote + '^{commit}') else a.base
-    squash_base = resolve(squash_ref)
-    redacted, unfixable = redact_tracked(terms)
+    if git_ok('rev-parse', '--verify', '--quiet', remote + '^{commit}'):
+        squash_base = resolve(remote)
+        if not git_ok('merge-base', '--is-ancestor', squash_base, head):
+            raise Fail(3, 'origin/<branch> is not an ancestor of HEAD; fetch and rebase first')
+    else:
+        squash_base = fork                  # never the base's tip: that would revert its newer commits
+    redacted, unfixable = redact_tracked(terms, fork)
     git('reset', '--soft', squash_base)
     git('add', '-u')
     if not git_ok('diff', '--cached', '--quiet'):

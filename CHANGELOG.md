@@ -3,6 +3,9 @@
 ## 0.5.0 - <merge date>
 
 - Autonomous mode, a third mode offered only when private plugs are set (`~/.claude/guy-loop.local.md`: a consultant skill, an ask-human CLI, a private terms file). Every question goes to the chat and through the ask-human CLI at once; 30 minutes of silence turns the run Autonomous; the consultant answers with a label and reason, your-call questions get a 1-hour clock; reviews on Opus, the build on Codex gpt-6.1-sol high with more Opus takeovers (logged out, launch failure, mid-build failure); per-slice and final-review fix rounds repeat until clean; it never stops mid-run and never merges. New `references/autonomous.md` and `scripts/ledger.py`.
+- New `scripts/privacy-scan.py`: before a push to a public repo it scans the branch for private terms (a private terms file plus the consultant's sources) and private-looking shapes, and `fix` redacts the terms and squashes onto the branch's merge base, never with a force push. It also checks PR text.
+- New `scripts/decisions-block.py`: the Decisions block at the top of the PR (who answered what, steps not done, outages, items to check), with sources and session ids only on a private repo.
+- Per-slice reviews fill the SDD reviewer templates verbatim (`references/build-reviews.md`): a paraphrased brief drops rules and misses real bugs.
 - No plugs, or an unattended runner session (`SAT_RUNNER_RUN_ID` set): unchanged.
 - New red flags for plug runs.
 

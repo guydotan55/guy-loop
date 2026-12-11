@@ -150,7 +150,8 @@ q = {'kind': 'irreversible', 'title': 'send launch note', 'question': 'Send it?'
 json.dump(q, open(sys.argv[2], 'w', encoding='utf-8'), ensure_ascii=False)
 EOF
   "$PY" "$LEDGER" question-add --run "$RUN" --qid q3-send --kind irreversible --deadline 1765108600 \
-    --code q-9xk4t --q-file "$TMP/q3.json" --asked-at 1765105000 || { bad question_add_irreversible "exit"; return; }
+    --code q-9xk4t --q-file "$TMP/q3.json" --asked-at 1765105000 --expires-at 1765191400 \
+    || { bad question_add_irreversible "exit"; return; }
   local got want
   got="$(jget "$RFILE" '[(c["i"], c["sha256"], c["files"]) for c in l["questions"][0]["irreversible"]["calls"]]')"
   want="$("$PY" -c 'import json,sys; v={r["name"]: r for r in json.load(open(sys.argv[1]))["valid"]}; print([(1, v["bash-simple"]["sha256"], []), (2, v["mcp-hebrew-emoji"]["sha256"], [{"path": "/tmp/guy-loop-fixture/wt/scripts/send.sh", "sha256": "0df38310d81a19fe4ef65a8dc14d51738c9bbaa0e5b84b5e93d907cb45d1d06a"}])])' "$VEC")"
@@ -202,6 +203,69 @@ t_question_add_set() {
     bad question_add_set "qid rewrite accepted"; return
   fi
   ok question_add_set
+}
+
+# A Friday-afternoon irreversible ask: the ledger holds the daemon's expiry
+# (24 h pushed out by the quiet window), never a bare asked_at + 24 h.
+t_question_add_expires() {
+  reset_state
+  new_run || { bad question_add_expires "init"; return; }
+  printf '%s' '{"kind":"irreversible","title":"t","question":"q","deadline_minutes":60,"branch":"b","commit":"0123456","calls":[{"tool":"Bash","command":"echo hi"}]}' > "$TMP/qe.json"
+  local fri=1796994000            # Friday 15:00 in the quiet window's zone
+  local daemon=$((fri + 185400))  # + 24 h + the 27.5 h window
+  local before
+  before="$(sha "$RFILE")"
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid qe1 --kind irreversible --deadline $((fri + 3600)) \
+    --q-file "$TMP/qe.json" --code q-abcde --asked-at "$fri" > /dev/null 2>&1 \
+    && { bad question_add_expires "a code without --expires-at accepted"; return; }
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid qe1 --kind irreversible --deadline $((fri + 3600)) \
+    --q-file "$TMP/qe.json" --code q-abcde --asked-at "$fri" --expires-at "$fri" > /dev/null 2>&1 \
+    && { bad question_add_expires "an expiry at the ask time accepted"; return; }
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid qe9 --kind question --deadline 1 --expires-at "$daemon" > /dev/null 2>&1 \
+    && { bad question_add_expires "--expires-at on a plain question accepted"; return; }
+  [ "$(sha "$RFILE")" = "$before" ] || { bad question_add_expires "a refused add changed the file"; return; }
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid qe1 --kind irreversible --deadline $((fri + 3600)) \
+    --q-file "$TMP/qe.json" --code q-abcde --asked-at "$fri" --expires-at "$daemon" \
+    || { bad question_add_expires "add with the daemon's expiry"; return; }
+  [ "$(jget "$RFILE" 'l["questions"][0]["irreversible"]["expires_at"]')" = "$daemon" ] \
+    || { bad question_add_expires "expires_at $(jget "$RFILE" 'l["questions"][0]["irreversible"]["expires_at"]')"; return; }
+  # An outage ask (no code yet) may leave it out; the code's lookup value replaces it later.
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid qe2 --kind irreversible --deadline $((fri + 3600)) \
+    --q-file "$TMP/qe.json" --asked-at "$fri" || { bad question_add_expires "outage add"; return; }
+  "$PY" "$LEDGER" question-set --run "$RUN" --qid qe2 'code="q-fghjk"' "irreversible.expires_at=$daemon" \
+    || { bad question_add_expires "refresh"; return; }
+  [ "$(jget "$RFILE" '(l["questions"][1]["code"], l["questions"][1]["irreversible"]["expires_at"])')" = "('q-fghjk', $daemon)" ] \
+    || { bad question_add_expires "refreshed: $(jget "$RFILE" 'l["questions"][1]')"; return; }
+  ok question_add_expires
+}
+
+# q.json files: every entry needs a sha256 (the daemon refuses one without);
+# the step's top-level files apply to every call, as the daemon reads them.
+t_question_add_files() {
+  reset_state
+  new_run || { bad question_add_files "init"; return; }
+  local s1=1111111111111111111111111111111111111111111111111111111111111111
+  local s2=2222222222222222222222222222222222222222222222222222222222222222
+  printf '%s' "{\"kind\":\"irreversible\",\"title\":\"t\",\"question\":\"q\",\"deadline_minutes\":60,\"branch\":\"b\",\"commit\":\"0123456\",\"files\":[{\"path\":\"/tmp/gl-top.sh\",\"sha256\":\"$s1\"}],\"calls\":[{\"tool\":\"Bash\",\"command\":\"sh /tmp/gl-top.sh\"},{\"tool\":\"Bash\",\"command\":\"sh /tmp/gl-two.sh\",\"files\":[{\"path\":\"/tmp/gl-two.sh\",\"sha256\":\"$s2\"},{\"path\":\"/tmp/gl-top.sh\",\"sha256\":\"$s1\"}]}]}" > "$TMP/qf.json"
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid qf1 --kind irreversible --deadline 1 --q-file "$TMP/qf.json" \
+    || { bad question_add_files "add"; return; }
+  local got
+  got="$(jget "$RFILE" '[[(f["path"], f["sha256"][:1]) for f in c["files"]] for c in l["questions"][0]["irreversible"]["calls"]]')"
+  [ "$got" = "[[('/tmp/gl-top.sh', '1')], [('/tmp/gl-two.sh', '2'), ('/tmp/gl-top.sh', '1')]]" ] \
+    || { bad question_add_files "folded files: $got"; return; }
+  printf 'echo hi\n' > "$TMP/gl-nosha.sh"
+  local before q
+  before="$(sha "$RFILE")"
+  for q in "{\"path\":\"$TMP/gl-nosha.sh\"}" "{\"path\":\"/tmp/gl-x.sh\",\"sha256\":\"$s1\",\"mode\":\"x\"}"; do
+    printf '%s' "{\"kind\":\"irreversible\",\"title\":\"t\",\"question\":\"q\",\"deadline_minutes\":60,\"branch\":\"b\",\"commit\":\"0123456\",\"calls\":[{\"tool\":\"Bash\",\"command\":\"sh x\",\"files\":[$q]}]}" > "$TMP/qf2.json"
+    "$PY" "$LEDGER" question-add --run "$RUN" --qid qf2 --kind irreversible --deadline 1 --q-file "$TMP/qf2.json" > /dev/null 2>&1 \
+      && { bad question_add_files "accepted the file entry $q"; return; }
+    printf '%s' "{\"kind\":\"irreversible\",\"title\":\"t\",\"question\":\"q\",\"deadline_minutes\":60,\"branch\":\"b\",\"commit\":\"0123456\",\"files\":[$q],\"calls\":[{\"tool\":\"Bash\",\"command\":\"sh x\"}]}" > "$TMP/qf2.json"
+    "$PY" "$LEDGER" question-add --run "$RUN" --qid qf2 --kind irreversible --deadline 1 --q-file "$TMP/qf2.json" > /dev/null 2>&1 \
+      && { bad question_add_files "accepted the top-level file entry $q"; return; }
+  done
+  [ "$(sha "$RFILE")" = "$before" ] || { bad question_add_files "a refused add changed the file"; return; }
+  ok question_add_files
 }
 
 t_canonical_vectors() {
@@ -301,6 +365,8 @@ t_init
 t_progress_vs_set
 t_question_add_irreversible
 t_question_add_set
+t_question_add_expires
+t_question_add_files
 t_canonical_vectors
 t_never_writes_ran
 t_outages
@@ -358,12 +424,18 @@ PRIV='/Us''ers/|@g\.us|@s\.whats''app\.net|97''2[0-9]{9}|What''sApp|Her''mes|mbp
 TERMS="$TMP/privacy-terms.txt"
 printf '%s\n' "$T_WORD" '' "$T_PHONE" > "$TERMS"
 PSLEDGER="$TMP/ps-ledger.json"
-"$PY" - "$FIX" "$PSLEDGER" "$T_SESS" "$T_MEM" "$T_MEMPATH" <<'EOF'
+T_ITEM='fake-backlog-item-77'                     # consultant source: a backlog item id
+T_REPO='scripts/fake-tool.py'                     # consultant source repo:<path>:<line>, public
+T_WRITER='sess-fixture-1'                         # the fixture's written_by_session
+# Consultant sources as the seat writes them: recall:<id>, memory:<file>.md,
+# item:<id>, repo:<path>:<line> (repo entries are public, never terms).
+"$PY" - "$FIX" "$PSLEDGER" "$T_SESS" "$T_MEM" "$T_MEMPATH" "$T_ITEM" "$T_REPO" <<'EOF'
 import json, sys
 l = json.load(open(sys.argv[1], encoding='utf-8'))
-l['questions'][1]['sources'] = [sys.argv[3], sys.argv[4]]
+l['questions'][1]['sources'] = ['recall:' + sys.argv[3], 'memory:' + sys.argv[4],
+                                'item:' + sys.argv[6], 'repo:' + sys.argv[7] + ':12']
 l['questions'][0]['answered_by'] = 'consultant'
-l['questions'][0]['sources'] = [sys.argv[5]]
+l['questions'][0]['sources'] = ['memory:' + sys.argv[5]]
 json.dump(l, open(sys.argv[2], 'w', encoding='utf-8'))
 EOF
 
@@ -602,7 +674,7 @@ t_ps_shape_patterns() {
 t_ps_output_never_has_term() {
   [ -s "$ALLOUT" ] || { bad ps_output_never_has_term "no output recorded"; return; }
   local t
-  for t in "$T_WORD" "$T_PHONE" "$T_SESS" "$T_MEM" "$T_MEMBASE"; do
+  for t in "$T_WORD" "$T_PHONE" "$T_SESS" "$T_MEM" "$T_MEMBASE" "$T_ITEM" "$T_WRITER"; do
     if grep -qF -- "$t" "$ALLOUT"; then bad ps_output_never_has_term "a term appeared in the output"; return; fi
   done
   ok ps_output_never_has_term
@@ -702,11 +774,103 @@ PYEOF
   ok ps_short_terms
 }
 
+# Prefixed consultant sources: the bare value is the term; repo: entries never
+# are; the writing session id is one.
+t_ps_ledger_terms() {
+  ps_repo lterms
+  ps_commit l.txt "uses $T_REPO line 12, repo: and recall: words" 'public path'
+  ps_commit l.txt "item $T_ITEM" 'item'
+  ps_commit l.txt "by $T_WRITER" 'writer'
+  psrun scan --base main --terms "$TERMS" --ledger "$PSLEDGER"
+  local rc=$? got want
+  [ "$rc" -eq 1 ] || { bad ps_ledger_terms "scan exit $rc (want 1)"; return; }
+  got="$(jget "$TMP/ps.out" 'sorted(set(h["term_sha256"] for h in l["exact"]))')"
+  want="$("$PY" -c 'import sys; print(sorted(set(sys.argv[1:])))' "$(th "$T_ITEM")" "$(th "$T_WRITER")")"
+  [ "$got" = "$want" ] || { bad ps_ledger_terms "exact hashes $got"; return; }
+  ok ps_ledger_terms
+}
+
+# The base moved on after the branch point: the squash goes onto the merge
+# base, so the clean commit never reverts the base's newer work.
+t_ps_fix_base_moved() {
+  ps_repo moved
+  ps_commit notes.md "leak $T_WORD" 'notes'
+  local bp
+  bp="$(git -C "$W" merge-base main HEAD)"
+  git -C "$W" checkout -q main
+  ps_commit other.txt 'other work landed on main' 'other'
+  git -C "$W" checkout -q feat/x
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'clean'
+  local rc=$?
+  [ "$rc" -eq 0 ] || { bad ps_fix_base_moved "fix exit $rc: $(cat "$TMP/ps.err")"; return; }
+  [ "$(git -C "$W" rev-parse HEAD^)" = "$bp" ] || { bad ps_fix_base_moved "squashed onto $(git -C "$W" rev-parse HEAD^), not the merge base"; return; }
+  [ "$(jget "$TMP/ps.out" 'l["squash_base"]')" = "$bp" ] || { bad ps_fix_base_moved "squash_base $(cat "$TMP/ps.out")"; return; }
+  [ "$(git -C "$W" diff --name-status main...HEAD)" = "$(printf 'A\tnotes.md')" ] \
+    || { bad ps_fix_base_moved "branch changes: $(git -C "$W" diff --name-status main...HEAD)"; return; }
+  ok ps_fix_base_moved
+}
+
+# origin/<branch> exists but is not an ancestor of HEAD: refused, history untouched.
+t_ps_fix_remote_diverged() {
+  ps_repo diverged
+  ps_commit r.txt 'one' 'one'
+  git -C "$W" push -q origin feat/x 2>/dev/null || { bad ps_fix_remote_diverged "push"; return; }
+  printf 'leak %s\n' "$T_WORD" >> "$W/r.txt"
+  git -C "$W" commit -q --amend -am 'one again'
+  local head
+  head="$(git -C "$W" rev-parse HEAD)"
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'clean'
+  local rc=$?
+  [ "$rc" -eq 3 ] || { bad ps_fix_remote_diverged "fix exit $rc (want 3)"; return; }
+  [ "$(git -C "$W" rev-parse HEAD)" = "$head" ] || { bad ps_fix_remote_diverged "history changed"; return; }
+  grep -qF "$T_WORD" "$W/r.txt" || { bad ps_fix_remote_diverged "file rewritten"; return; }
+  ok ps_fix_remote_diverged
+}
+
+# fix rewrites only the files the branch changed; a term already in the base stays.
+t_ps_fix_branch_files_only() {
+  ps_repo onlybranch
+  git -C "$W" checkout -q main
+  ps_commit old.txt "base text $T_WORD" 'old'
+  git -C "$W" checkout -q -B feat/x main
+  ps_commit new.txt "branch text $T_WORD" 'new'
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'new'
+  local rc=$?
+  [ "$rc" -eq 0 ] || { bad ps_fix_branch_files_only "fix exit $rc: $(cat "$TMP/ps.err")"; return; }
+  grep -qxF "base text $T_WORD" "$W/old.txt" || { bad ps_fix_branch_files_only "a base file was rewritten"; return; }
+  if grep -qF "$T_WORD" "$W/new.txt"; then bad ps_fix_branch_files_only "the branch file was not fixed"; return; fi
+  [ "$(git -C "$W" diff --name-only main HEAD)" = new.txt ] \
+    || { bad ps_fix_branch_files_only "changed: $(git -C "$W" diff --name-only main HEAD)"; return; }
+  ok ps_fix_branch_files_only
+}
+
+# Hex fields (commit, squash_base) are printed whole even when a term is part of them.
+t_ps_hex_fields() {
+  ps_repo hex
+  local main_sha leak terms="$TMP/terms-hex.txt"
+  main_sha="$(git -C "$W" rev-parse main)"
+  ps_commit x.txt "leak $T_WORD" 'leak'
+  leak="$(git -C "$W" rev-parse HEAD)"
+  printf '%s\n' "$T_WORD" "${leak:0:12}" "${main_sha:0:12}" > "$terms"
+  psrun scan --base main --terms "$terms" --ledger "$PSLEDGER"
+  [ "$(jget "$TMP/ps.out" '[h["commit"] for h in l["exact"]]')" = "['$leak']" ] \
+    || { bad ps_hex_fields "scan commit: $(cat "$TMP/ps.out")"; return; }
+  psrun fix --base main --terms "$terms" --ledger "$PSLEDGER" --message 'clean' \
+    || { bad ps_hex_fields "fix exit: $(cat "$TMP/ps.err")"; return; }
+  [ "$(jget "$TMP/ps.out" 'l["squash_base"]')" = "$main_sha" ] || { bad ps_hex_fields "squash_base: $(cat "$TMP/ps.out")"; return; }
+  ok ps_hex_fields
+}
+
 t_ps_nonascii_name
 t_ps_git_timeout
 t_ps_fix_nul
 t_ps_fix_symlink
 t_ps_short_terms
+t_ps_ledger_terms
+t_ps_fix_base_moved
+t_ps_fix_remote_diverged
+t_ps_fix_branch_files_only
+t_ps_hex_fields
 t_ps_output_never_has_term
 
 # ---------------------------------------------------------------------------
@@ -737,7 +901,8 @@ db_ledger() {
   "$PY" - "$FIX" "$1" "$D_SESS" "$D_MEMPATH" <<'EOF'
 import json, sys
 l = json.load(open(sys.argv[1], encoding='utf-8'))
-l['questions'][1]['sources'] = [sys.argv[3], sys.argv[4]]
+l['questions'][1]['sources'] = ['recall:' + sys.argv[3], 'memory:' + sys.argv[4]]
+l['questions'][1]['answer'] = 'B per %s and %s' % (sys.argv[3], sys.argv[4].rsplit('/', 1)[1])
 l['questions'].append({
     'qid': 'q5-port', 'code': 'q-5dfgh', 'kind': 'question', 'asked_at': 1765107000,
     'deadline': 1765108800, 'status': 'settled', 'answer': '8080', 'source': 'session',
@@ -759,6 +924,8 @@ t_db_public() {
   # Acceptance 4: the label and the reason, plus the basis.
   section Decisions | grep -F 'q2-arch' | grep -qF 'consultant (Fable) — Guy silent 1 h (grounded)' \
     || { bad db_public "q2 row: $(section Decisions | grep -F q2-arch)"; return; }
+  section Decisions | grep -F 'q2-arch' | grep -qF ': B per <redacted> and <redacted> — ' \
+    || { bad db_public "q2 answer not scrubbed: $(section Decisions | grep -F q2-arch)"; return; }
   section Decisions | grep -F 'q1-mode' | grep -qE 'Full loop — Guy$' \
     || { bad db_public "q1 row: $(section Decisions | grep -F q1-mode)"; return; }
   ok db_public
@@ -772,7 +939,7 @@ t_db_private() {
   local row
   row="$(section Decisions | grep -F 'q2-arch')"
   printf '%s' "$row" | grep -qF 'consultant (Fable) — Guy silent 1 h (grounded)' || { bad db_private "q2 row: $row"; return; }
-  printf '%s' "$row" | grep -qF "sources: $D_SESS, $D_MEMPATH" || { bad db_private "q2 sources: $row"; return; }
+  printf '%s' "$row" | grep -qF "sources: recall:$D_SESS, memory:$D_MEMPATH" || { bad db_private "q2 sources: $row"; return; }
   printf '%s' "$row" | grep -qF 'session sess-fixture-1' || { bad db_private "q2 session id: $row"; return; }
   grep -qF -- "$D_MEMBASE" "$TMP/db.out" || { bad db_private "no basename"; return; }
   ok db_private
@@ -807,7 +974,13 @@ t_db_outages() {
     rows="$(section Outages)"
     [ "$(printf '%s\n' "$rows" | grep -c .)" = 2 ] || { bad db_outages "$vis rows: $rows"; return; }
     printf '%s' "$rows" | grep -F 'bridge down (queued)' | grep -qF 'still open' || { bad db_outages "$vis bridge row: $rows"; return; }
-    printf '%s' "$rows" | grep -F 'ssh: timed out' | grep -qE ' to [0-9-]+ [0-9:]+ UTC' || { bad db_outages "$vis closed row: $rows"; return; }
+    if [ "$vis" = public ]; then
+      # Public: the verb and the times only; the CLI's raw error line can name a host.
+      printf '%s' "$rows" | grep -qF 'ssh: timed out' && { bad db_outages "public shows the raw error: $rows"; return; }
+      printf '%s' "$rows" | grep -F 'wait: outage, from' | grep -qE ' to [0-9-]+ [0-9:]+ UTC' || { bad db_outages "$vis closed row: $rows"; return; }
+    else
+      printf '%s' "$rows" | grep -F 'wait: ssh: timed out' | grep -qE ' to [0-9-]+ [0-9:]+ UTC' || { bad db_outages "$vis closed row: $rows"; return; }
+    fi
     dbrun --ledger "$RFILE" --visibility "$vis"
     section Outages | grep -qF 'bridge down (queued)' || { bad db_outages "$vis --ledger"; return; }
   done
@@ -869,7 +1042,7 @@ t_db_not_done() {
   local rows
   rows="$(section 'Not done / still to do')"
   printf '%s' "$rows" | grep -F 'send launch note' | grep -qF 'no answer yet' || { bad db_not_done "q3: $rows"; return; }
-  printf '%s' "$rows" | grep -F 'delete fixture branch' | grep -qF 'answered yes, not run yet' || { bad db_not_done "q4: $rows"; return; }
+  printf '%s' "$rows" | grep -F 'delete fixture branch' | grep -qE 'answered yes, not run$' || { bad db_not_done "q4: $rows"; return; }
   printf '%s' "$rows" | grep -qx -- '- dependents: none found' || { bad db_not_done "none found: $rows"; return; }
   printf '%s\n' '{"code":"q-9xk4t","i":1,"at":1765106000}' > "$STATE/$FIX_RUN.ran.jsonl"
   "$PY" "$LEDGER" list-add --run "$FIX_RUN" --field still_to_do --text 'announce the release' || { bad db_not_done "list-add"; return; }
@@ -926,8 +1099,14 @@ t_db_doc_lines() {
   "$PY" "$LEDGER" question-add --run "$RUN" --qid q3-db --kind question --deadline 1765200000 --code q-ccccc || { bad db_doc_lines "add q3"; return; }
   "$PY" "$LEDGER" question-set --run "$RUN" --qid q3-db status='"settled"' answer='"moved to q-ddddd"' source='"session"' written_by_session="\"$s\"" \
     || { bad db_doc_lines "set q3"; return; }
+  # The over-cap label has an apostrophe: written as the doc shows it.
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid q4-cap --kind question --deadline 1765200000 --code q-eeeee || { bad db_doc_lines "add q4"; return; }
+  "$PY" "$LEDGER" question-set --run "$RUN" --qid q4-cap status='"settled"' answer='"A"' source='"session"' answered_by='"consultant"' label='"consultant (Fable, over cap with Guy'\''s OK)"' reason='"consultant recommends"' basis='"guess"' sources='[]' written_by_session="\"$s\"" \
+    || { bad db_doc_lines "set q4"; return; }
   dbrun --run "$RUN" --visibility public
   [ "$DBRC" = 0 ] || { bad db_doc_lines "exit $DBRC: $(cat "$TMP/db.err")"; return; }
+  section Decisions | grep -F 'q4-cap' | grep -qF "A — consultant (Fable, over cap with Guy's OK) — consultant recommends (guess)" \
+    || { bad db_doc_lines "q4: $(cat "$TMP/db.out")"; return; }
   section Decisions | grep -F 'q1-arch' | grep -qF 'B — consultant (Fable) — Guy silent 1 h (grounded)' \
     || { bad db_doc_lines "q1: $(cat "$TMP/db.out")"; return; }
   section Decisions | grep -F 'q2-port' | grep -qF '8080 — default — no consultant answer' \
