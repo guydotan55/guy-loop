@@ -56,7 +56,7 @@ import os
 import re
 import subprocess
 import sys
-from typing import Any, Dict, List, Optional, Sequence, Tuple
+from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 REDACTED = '<redacted>'
 EXCERPT_MAX = 200
@@ -104,6 +104,12 @@ def load_terms(terms_file: str, ledger_file: str) -> List[str]:
         raise Fail(3, 'ledger unreadable')
     if not isinstance(ledger, dict):
         raise Fail(3, 'ledger unreadable')
+    return order_terms(terms | ledger_terms(ledger))
+
+
+def ledger_terms(ledger: Dict[str, Any]) -> Set[str]:
+    """Every consultant `sources` entry of the ledger and its basename."""
+    terms: Set[str] = set()
     for q in ledger.get('questions') or []:
         if not isinstance(q, dict):
             continue
@@ -113,9 +119,12 @@ def load_terms(terms_file: str, ledger_file: str) -> List[str]:
             s = s.strip()
             terms.add(s)
             terms.add(os.path.basename(s.rstrip('/')))
-    terms.discard('')
-    # Longest first, so a term inside a longer term never splits it.
-    return sorted(terms, key=lambda t: (-len(t), t))
+    return terms
+
+
+def order_terms(terms: Set[str]) -> List[str]:
+    """Drop blanks; longest first, so a term inside a longer term never splits it."""
+    return sorted((t for t in terms if t), key=lambda t: (-len(t), t))
 
 
 def term_hash(term: str) -> str:

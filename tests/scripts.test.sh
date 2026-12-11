@@ -598,6 +598,208 @@ t_ps_text
 t_ps_shape_patterns
 t_ps_output_never_has_term
 
+# ---------------------------------------------------------------------------
+# scripts/decisions-block.py (plan task G3). The PR top, built from the ledger.
+
+DB="$ROOT/scripts/decisions-block.py"
+D_SESS='sess-db-0f0f-secret'                    # a consultant source: a session id
+D_MEMPATH='/tmp/fake-db-mem-dir/db-private-note.md'
+D_MEMBASE='db-private-note.md'                  # its basename
+
+# dbrun NAME ARGS...: run the script; stdout in $TMP/db.out, exit code in DBRC.
+dbrun() {
+  "$PY" "$DB" "$@" > "$TMP/db.out" 2> "$TMP/db.err"
+  DBRC=$?
+}
+
+# section NAME: the bullet lines of one "### NAME" section of $TMP/db.out.
+section() {
+  awk -v h="### $1" '$0 == h {on = 1; next} /^### / {on = 0} on && /^- / {print}' "$TMP/db.out"
+}
+
+# headings: the section names of $TMP/db.out, one per line.
+headings() { sed -n 's/^### //p' "$TMP/db.out"; }
+
+# db_ledger OUT: the fixture with private sources on q2, and an extra
+# default-answered question q5 (no consultant answer).
+db_ledger() {
+  "$PY" - "$FIX" "$1" "$D_SESS" "$D_MEMPATH" <<'EOF'
+import json, sys
+l = json.load(open(sys.argv[1], encoding='utf-8'))
+l['questions'][1]['sources'] = [sys.argv[3], sys.argv[4]]
+l['questions'].append({
+    'qid': 'q5-port', 'code': 'q-5dfgh', 'kind': 'question', 'asked_at': 1765107000,
+    'deadline': 1765108800, 'status': 'settled', 'answer': '8080', 'source': 'session',
+    'answered_by': 'default', 'written_by_session': 'sess-fixture-1',
+    'label': None, 'reason': 'no consultant answer', 'basis': None, 'sources': []})
+json.dump(l, open(sys.argv[2], 'w', encoding='utf-8'), indent=2)
+EOF
+}
+
+t_db_public() {
+  reset_state
+  db_ledger "$TMP/db-ledger.json" || { bad db_public "ledger"; return; }
+  dbrun --ledger "$TMP/db-ledger.json" --visibility public
+  [ "$DBRC" = 0 ] || { bad db_public "exit $DBRC: $(cat "$TMP/db.err")"; return; }
+  local t
+  for t in sources "$D_SESS" "$D_MEMBASE" "$D_MEMPATH" fake-db-mem-dir sess-fixture-1 fixture-note; do
+    if grep -qF -- "$t" "$TMP/db.out"; then bad db_public "public output has: $t"; return; fi
+  done
+  # Acceptance 4: the label and the reason, plus the basis.
+  section Decisions | grep -F 'q2-arch' | grep -qF 'consultant (Fable) — Guy silent 1 h (grounded)' \
+    || { bad db_public "q2 row: $(section Decisions | grep -F q2-arch)"; return; }
+  section Decisions | grep -F 'q1-mode' | grep -qE 'Full loop — Guy$' \
+    || { bad db_public "q1 row: $(section Decisions | grep -F q1-mode)"; return; }
+  ok db_public
+}
+
+t_db_private() {
+  reset_state
+  db_ledger "$TMP/db-ledger.json" || { bad db_private "ledger"; return; }
+  dbrun --ledger "$TMP/db-ledger.json" --visibility private
+  [ "$DBRC" = 0 ] || { bad db_private "exit $DBRC: $(cat "$TMP/db.err")"; return; }
+  local row
+  row="$(section Decisions | grep -F 'q2-arch')"
+  printf '%s' "$row" | grep -qF 'consultant (Fable) — Guy silent 1 h (grounded)' || { bad db_private "q2 row: $row"; return; }
+  printf '%s' "$row" | grep -qF "sources: $D_SESS, $D_MEMPATH" || { bad db_private "q2 sources: $row"; return; }
+  printf '%s' "$row" | grep -qF 'session sess-fixture-1' || { bad db_private "q2 session id: $row"; return; }
+  grep -qF -- "$D_MEMBASE" "$TMP/db.out" || { bad db_private "no basename"; return; }
+  ok db_private
+}
+
+# Acceptance 13: a default row, in both visibilities.
+t_db_default_row() {
+  reset_state
+  db_ledger "$TMP/db-ledger.json" || { bad db_default_row "ledger"; return; }
+  local vis
+  for vis in public private; do
+    dbrun --ledger "$TMP/db-ledger.json" --visibility "$vis"
+    [ "$DBRC" = 0 ] || { bad db_default_row "$vis exit $DBRC"; return; }
+    section Decisions | grep -F 'q5-port' | grep -qF '8080 — default — no consultant answer' \
+      || { bad db_default_row "$vis: $(section Decisions | grep -F q5-port)"; return; }
+  done
+  ok db_default_row
+}
+
+# Acceptance 7 + plan note 27 (HQ2): an outage written by ledger.py outage-open
+# is listed, every window, open and closed, public and private, by --run or --ledger.
+t_db_outages() {
+  reset_state
+  new_run || { bad db_outages "init"; return; }
+  "$PY" "$LEDGER" outage-open --run "$RUN" --verb wait --error 'ssh: timed out' || { bad db_outages "open 1"; return; }
+  "$PY" "$LEDGER" outage-close --run "$RUN" || { bad db_outages "close"; return; }
+  "$PY" "$LEDGER" outage-open --run "$RUN" --verb ask --error 'bridge down (queued)' || { bad db_outages "open 2"; return; }
+  local vis rows
+  for vis in public private; do
+    dbrun --run "$RUN" --visibility "$vis"
+    [ "$DBRC" = 0 ] || { bad db_outages "$vis --run exit $DBRC: $(cat "$TMP/db.err")"; return; }
+    rows="$(section Outages)"
+    [ "$(printf '%s\n' "$rows" | grep -c .)" = 2 ] || { bad db_outages "$vis rows: $rows"; return; }
+    printf '%s' "$rows" | grep -F 'bridge down (queued)' | grep -qF 'still open' || { bad db_outages "$vis bridge row: $rows"; return; }
+    printf '%s' "$rows" | grep -F 'ssh: timed out' | grep -qE ' to [0-9-]+ [0-9:]+ UTC' || { bad db_outages "$vis closed row: $rows"; return; }
+    dbrun --ledger "$RFILE" --visibility "$vis"
+    section Outages | grep -qF 'bridge down (queued)' || { bad db_outages "$vis --ledger"; return; }
+  done
+  ok db_outages
+}
+
+# Empty sections are left out; a ledger with nothing to report prints nothing.
+t_db_empty_omitted() {
+  reset_state
+  new_run || { bad db_empty_omitted "init"; return; }
+  dbrun --run "$RUN" --visibility public
+  [ "$DBRC" = 0 ] || { bad db_empty_omitted "exit $DBRC"; return; }
+  [ ! -s "$TMP/db.out" ] || { bad db_empty_omitted "output for an empty run: $(cat "$TMP/db.out")"; return; }
+  dbrun --ledger "$FIX" --visibility public
+  local got
+  got="$(headings | tr '\n' '|')"
+  [ "$got" = 'Decisions|Not done / still to do|Outages|' ] || { bad db_empty_omitted "fixture headings: $got"; return; }
+  ok db_empty_omitted
+}
+
+# Every section, in the brief's order, with the refused sync items file.
+t_db_order() {
+  reset_state
+  mkdir -p "$STATE"
+  cp "$FIX" "$STATE/$FIX_RUN.json"
+  local f
+  "$PY" "$LEDGER" skip --run "$FIX_RUN" --text 'send launch note: no answer in 1 h' || { bad db_order "skip"; return; }
+  for f in majors_left disputed_not_fixed old_worktrees shape_hits leftover_minors still_to_do warnings; do
+    "$PY" "$LEDGER" list-add --run "$FIX_RUN" --field "$f" --text "item of $f" || { bad db_order "list-add $f"; return; }
+  done
+  printf '%s\n%s\n%s\n' \
+    '{"key":"answer:q-3n8pz:1","verb":"answer","error":"code already settled","at":1765109000}' \
+    'torn{' \
+    '{"key":"answer:q-3n8pz:1","verb":"answer","error":"code already settled","at":1765109001}' \
+    > "$STATE/$FIX_RUN.sync-refused.jsonl"
+  dbrun --run "$FIX_RUN" --visibility public --sync-refused "$STATE/$FIX_RUN.sync-refused.jsonl"
+  [ "$DBRC" = 0 ] || { bad db_order "exit $DBRC: $(cat "$TMP/db.err")"; return; }
+  local got want
+  got="$(headings | tr '\n' '|')"
+  want='Decisions|Not done / still to do|Skipped steps|Majors left by consultant|Disputed, not fixed|Outages|Old worktrees (option A)|Shape hits to check|Refused sync items|Leftover Minors|Warnings|'
+  [ "$got" = "$want" ] || { bad db_order "headings: $got"; return; }
+  [ "$(section 'Skipped steps')" = '- send launch note: no answer in 1 h' ] || { bad db_order "skipped: $(section 'Skipped steps')"; return; }
+  [ "$(section 'Refused sync items')" = '- answer (answer:q-3n8pz:1): code already settled' ] \
+    || { bad db_order "refused (one per key, torn line skipped): $(section 'Refused sync items')"; return; }
+  [ "$(section 'Leftover Minors')" = '- item of leftover_minors' ] || { bad db_order "minors"; return; }
+  # A missing refused file is no refused items, not an error.
+  dbrun --run "$FIX_RUN" --visibility public --sync-refused "$STATE/none.sync-refused.jsonl"
+  [ "$DBRC" = 0 ] || { bad db_order "missing refused file exit $DBRC"; return; }
+  headings | grep -qF 'Refused sync items' && { bad db_order "refused section without a file"; return; }
+  ok db_order
+}
+
+# NEEDS-APPROVAL steps that have not fully run, partly ran, dependents.
+t_db_not_done() {
+  reset_state
+  mkdir -p "$STATE"
+  cp "$FIX" "$STATE/$FIX_RUN.json"
+  dbrun --run "$FIX_RUN" --visibility public
+  local rows
+  rows="$(section 'Not done / still to do')"
+  printf '%s' "$rows" | grep -F 'send launch note' | grep -qF 'no answer yet' || { bad db_not_done "q3: $rows"; return; }
+  printf '%s' "$rows" | grep -F 'delete fixture branch' | grep -qF 'answered yes, not run yet' || { bad db_not_done "q4: $rows"; return; }
+  printf '%s' "$rows" | grep -qx -- '- dependents: none found' || { bad db_not_done "none found: $rows"; return; }
+  printf '%s\n' '{"code":"q-9xk4t","i":1,"at":1765106000}' > "$STATE/$FIX_RUN.ran.jsonl"
+  "$PY" "$LEDGER" list-add --run "$FIX_RUN" --field still_to_do --text 'announce the release' || { bad db_not_done "list-add"; return; }
+  dbrun --run "$FIX_RUN" --visibility public
+  rows="$(section 'Not done / still to do')"
+  printf '%s' "$rows" | grep -F 'send launch note' | grep -qF 'partly ran: calls 1..1' || { bad db_not_done "partly ran: $rows"; return; }
+  printf '%s' "$rows" | grep -qx -- '- still to do: announce the release' || { bad db_not_done "still to do: $rows"; return; }
+  printf '%s' "$rows" | grep -qF 'dependents: none found' && { bad db_not_done "none found with dependents: $rows"; return; }
+  # Every call ran: the step is done, not listed.
+  printf '%s\n' '{"code":"q-9xk4t","i":2,"at":1765106100}' >> "$STATE/$FIX_RUN.ran.jsonl"
+  dbrun --run "$FIX_RUN" --visibility public
+  section 'Not done / still to do' | grep -qF 'send launch note' && { bad db_not_done "a step that ran is listed"; return; }
+  ok db_not_done
+}
+
+t_db_usage() {
+  reset_state
+  dbrun --ledger "$FIX" --visibility secret
+  [ "$DBRC" = 2 ] || { bad db_usage "bad visibility exit $DBRC"; return; }
+  dbrun --ledger "$FIX" --run "$FIX_RUN" --visibility public
+  [ "$DBRC" = 2 ] || { bad db_usage "--ledger and --run exit $DBRC"; return; }
+  dbrun --visibility public
+  [ "$DBRC" = 2 ] || { bad db_usage "no ledger exit $DBRC"; return; }
+  dbrun --run run-20260101-0000-abcd --visibility public
+  [ "$DBRC" = 1 ] || { bad db_usage "missing ledger exit $DBRC"; return; }
+  printf '{"version": 2}\n' > "$TMP/bad-ledger.json"
+  dbrun --ledger "$TMP/bad-ledger.json" --visibility public
+  [ "$DBRC" = 1 ] || { bad db_usage "bad ledger exit $DBRC"; return; }
+  [ ! -s "$TMP/db.out" ] || { bad db_usage "output on error"; return; }
+  ok db_usage
+}
+
+t_db_public
+t_db_private
+t_db_default_row
+t_db_outages
+t_db_empty_omitted
+t_db_order
+t_db_not_done
+t_db_usage
+
 echo "scripts tests: $PASS passed, $FAILED failed"
 if [ "$FAILED" -ne 0 ]; then
   echo "failed:$FAILS" >&2
