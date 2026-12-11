@@ -16,6 +16,7 @@ model never hand-writes ledger JSON. The ask-human CLI reads the same file
     ledger.py outage-close --run R
     ledger.py skip --run R --text T
     ledger.py list-add --run R --field F --text T
+    ledger.py privacy-alert-add --run R --json <object>
     ledger.py show --run R
 
 Rules:
@@ -297,6 +298,9 @@ def _check_write(l: Dict[str, Any]) -> None:
     for k in TEXT_LISTS + ('skipped',):
         if k in l and (not isinstance(l[k], list) or not all(isinstance(x, str) for x in l[k])):
             raise Refused('%s must be a list of strings' % k)
+    if 'privacy_alerts' in l and (not isinstance(l['privacy_alerts'], list)
+                                  or not all(isinstance(x, dict) for x in l['privacy_alerts'])):
+        raise Refused('privacy_alerts must be a list of objects')
 
 
 def _has_ran(v: Any) -> bool:
@@ -639,6 +643,24 @@ def cmd_list_add(a: argparse.Namespace) -> int:
     return 0
 
 
+def cmd_privacy_alert_add(a: argparse.Namespace) -> int:
+    try:
+        obj = json.loads(a.json)
+    except ValueError:
+        raise Refused('--json is not JSON: %r' % a.json) from None
+    if not isinstance(obj, dict):
+        raise Refused('--json must be one JSON object')
+    if _has_ran(obj):
+        raise Refused('%r is never written: it comes from the run\'s ran.jsonl' % RAN)
+
+    def change(l):
+        alerts = l.setdefault('privacy_alerts', [])
+        if obj not in alerts:          # an alert is recorded once, never sent again
+            alerts.append(obj)
+    _update(a.run, change)
+    return 0
+
+
 def cmd_show(a: argparse.Namespace) -> int:
     l = _read(ledger_path(a.run))
     ran = read_ran(l['run_id'])
@@ -708,6 +730,11 @@ def _parser() -> argparse.ArgumentParser:
     s.add_argument('--field', required=True)
     s.add_argument('--text', required=True)
     s.set_defaults(fn=cmd_list_add)
+
+    s = sub.add_parser('privacy-alert-add', help='append one object to privacy_alerts (kept once)')
+    s.add_argument('--run', required=True)
+    s.add_argument('--json', required=True, help='one JSON object, e.g. {"term_sha256": …, "commit": …}')
+    s.set_defaults(fn=cmd_privacy_alert_add)
 
     s = sub.add_parser('show', help='print the ledger, with ran derived from ran.jsonl')
     s.add_argument('--run', required=True)

@@ -14,7 +14,9 @@ visibility`. Any error, no remote or an odd answer prints `public`.
 
 Exact terms: the non-blank lines of the terms file, plus every consultant
 `sources` entry in the ledger (session ids, memory files) and the basename of
-each such entry. Matching is exact and case-sensitive.
+each such entry. Matching is exact and case-sensitive. Terms shorter than 3
+characters are skipped; only their count is reported (stderr, and
+"short_terms_skipped" in the output).
 
 Shape patterns: UUID-like, phone-like, a home folder path, the chat app's
 user and group ids, `@lid`. Shape hits are listed for the user, never changed.
@@ -31,35 +33,46 @@ fix: replaces every exact term in the tracked files with `<redacted>`, then
 squashes onto the squash base (`origin/<branch>` when that exists, else B;
 never a pushed commit, so the push needs no force) with one commit whose
 message is M, then scans squash-base..HEAD again and prints that scan plus
-{"squash_base", "redacted": [{"term_sha256", "files"}]}. The work tree must
-have no uncommitted changes to tracked files. A term in a file name or in
-the branch name is not rewritten: it stays an exact hit (rename it).
+{"squash_base", "redacted": [{"term_sha256", "files"}], "unfixable": […]}.
+The work tree must have no uncommitted changes to tracked files. Symlinks
+(the file or a folder on its way) are never followed, and a file with NUL
+bytes is never rewritten: it is listed under "unfixable" and fix exits 1. A
+term in a file name or in the branch name is not rewritten: it stays an exact
+hit (rename it).
 
 text: the same exact + shape scan of one file (PR title, body, comment);
 hits have where "text" and commit null.
 
 Exit codes:
     0  no exact hit (shape hits may be listed); visibility always exits 0
-    1  exact hits (scan, text), or still dirty after fix: do not push or post
+    1  exact hits (scan, text), or still dirty or unfixable after fix: do not
+       push or post
     2  usage
     3  runtime error (not a repo, bad ref, unreadable ledger or file, dirty
-       work tree for fix, a git command failed): do not push or post
+       work tree for fix, a git command failed or timed out): do not push
+       or post. Each git call times out after PRIVACY_SCAN_GIT_TIMEOUT
+       seconds (default 300).
     4  terms file missing or unreadable ("terms file missing")
 Python 3.9 stdlib only.
 """
 from __future__ import annotations
 
 import argparse
+import contextlib
 import hashlib
 import json
 import os
 import re
+import stat
 import subprocess
 import sys
+import tempfile
 from typing import Any, Dict, List, Optional, Sequence, Set, Tuple
 
 REDACTED = '<redacted>'
 EXCERPT_MAX = 200
+MIN_TERM = 3            # shorter terms would redact half the repo; they are skipped and counted
+GIT_TIMEOUT_DEFAULT = 300.0
 
 # Two of these, written out, would trip the repo's own hygiene grep, so they
 # are built by concatenation (plan review P-4).
@@ -90,7 +103,8 @@ class Fail(Exception):
 
 # --------------------------------------------------------------------- terms
 
-def load_terms(terms_file: str, ledger_file: str) -> List[str]:
+def load_terms(terms_file: str, ledger_file: str) -> Tuple[List[str], int]:
+    """The exact terms, and how many were skipped as shorter than MIN_TERM."""
     try:
         with open(terms_file, 'r', encoding='utf-8') as f:
             raw = f.read()
@@ -104,7 +118,12 @@ def load_terms(terms_file: str, ledger_file: str) -> List[str]:
         raise Fail(3, 'ledger unreadable')
     if not isinstance(ledger, dict):
         raise Fail(3, 'ledger unreadable')
-    return order_terms(terms | ledger_terms(ledger))
+    terms = set(t for t in terms | ledger_terms(ledger) if t)
+    short = set(t for t in terms if len(t) < MIN_TERM)
+    if short:
+        print('privacy-scan: skipped %d terms shorter than %d characters' % (len(short), MIN_TERM),
+              file=sys.stderr)
+    return order_terms(terms - short), len(short)
 
 
 def ledger_terms(ledger: Dict[str, Any]) -> Set[str]:
@@ -151,16 +170,40 @@ def clean(obj: Any, terms: Sequence[str]) -> Any:
 
 # ----------------------------------------------------------------------- git
 
+def git_timeout() -> float:
+    """Seconds per git call: PRIVACY_SCAN_GIT_TIMEOUT if set and positive, else 300."""
+    try:
+        t = float(os.environ.get('PRIVACY_SCAN_GIT_TIMEOUT', ''))
+    except ValueError:
+        return GIT_TIMEOUT_DEFAULT
+    return t if t > 0 else GIT_TIMEOUT_DEFAULT
+
+
+def _git_name(args: Sequence[str]) -> str:
+    for a in args:
+        if not a.startswith('-') and '=' not in a:
+            return a
+    return '?'
+
+
+def _run_git(args: Sequence[str], **kw: Any) -> 'subprocess.CompletedProcess[bytes]':
+    try:
+        return subprocess.run(['git', *args], timeout=git_timeout(), **kw)
+    except subprocess.TimeoutExpired:
+        raise Fail(3, 'git %s timed out' % _git_name(args)) from None
+    except OSError:
+        raise Fail(3, 'git could not be run') from None
+
+
 def git(*args: str, check: bool = True) -> str:
-    p = subprocess.run(['git', *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE)
+    p = _run_git(args, stdout=subprocess.PIPE, stderr=subprocess.PIPE)
     if check and p.returncode != 0:
-        raise Fail(3, 'git %s failed' % args[0])
+        raise Fail(3, 'git %s failed' % _git_name(args))
     return p.stdout.decode('utf-8', 'surrogateescape')
 
 
 def git_ok(*args: str) -> bool:
-    return subprocess.run(['git', *args], stdout=subprocess.DEVNULL,
-                          stderr=subprocess.DEVNULL).returncode == 0
+    return _run_git(args, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL).returncode == 0
 
 
 def resolve(ref: str) -> str:
@@ -178,18 +221,19 @@ def current_branch() -> Optional[str]:
 def added_lines(commit: str) -> List[str]:
     """Added lines and new file names of one commit (first parent for merges)."""
     parents = git('rev-list', '--parents', '-n', '1', commit).split()[1:]
-    common = ['-p', '-U0', '--text', '--no-color', '--no-ext-diff', '--no-renames']
+    common = ['--no-color', '--no-ext-diff', '--no-textconv', '--no-renames']
     if parents:
-        out = git('diff', *common, parents[0], commit)
+        cmd, rng = ['diff'], [parents[0], commit]
     else:
-        out = git('diff-tree', '--root', *common, commit)
-    lines: List[str] = []
+        cmd, rng = ['diff-tree', '--root', '-r', '--no-commit-id'], [commit]
+    raw = ['-c', 'core.quotePath=false'] + cmd + common
+    # New file names, unquoted and NUL-separated (never parsed out of `+++` lines).
+    lines = [n for n in git(*raw, '--name-only', '-z', '--diff-filter=A', *rng).split('\0') if n]
+    out = git(*raw, '-p', '-U0', '--text', *rng)
     in_hunk = False
     for line in out.split('\n'):
         if line.startswith('diff --git '):
             in_hunk = False
-        elif not in_hunk and line.startswith('+++ '):
-            lines.append(line[4:])
         elif line.startswith('@@'):
             in_hunk = True
         elif in_hunk and line.startswith('+'):
@@ -245,34 +289,68 @@ def scan_range(base: str, upto: str, terms: Sequence[str]) -> Hits:
 
 # ----------------------------------------------------------------------- fix
 
-def redact_tracked(terms: Sequence[str]) -> List[Dict[str, Any]]:
-    top = git('rev-parse', '--show-toplevel').strip()
+def _read_regular(path: str) -> Optional[Tuple[bytes, int]]:
+    """(bytes, mode) of a regular file reached without any symlink, else None."""
+    if os.path.realpath(path) != path:          # a symlink: the file or a folder on the way
+        return None
+    try:
+        fd = os.open(path, os.O_RDONLY | os.O_NOFOLLOW)
+    except OSError:
+        return None
+    with os.fdopen(fd, 'rb') as f:
+        st = os.fstat(f.fileno())
+        if not stat.S_ISREG(st.st_mode):
+            return None
+        return f.read(), st.st_mode & 0o7777
+
+
+def _write_beside(path: str, data: bytes, mode: int) -> None:
+    """Replace path with data: a private temp file in the same folder, then rename."""
+    fd, tmp = tempfile.mkstemp(prefix='.privacy-scan.', dir=os.path.dirname(path))
+    try:
+        with os.fdopen(fd, 'wb') as f:
+            os.fchmod(f.fileno(), mode)
+            f.write(data)
+            f.flush()
+            os.fsync(f.fileno())
+        os.replace(tmp, path)
+    except BaseException:
+        with contextlib.suppress(OSError):
+            os.unlink(tmp)
+        raise
+
+
+def redact_tracked(terms: Sequence[str]) -> Tuple[List[Dict[str, Any]], List[Dict[str, Any]]]:
+    """Redact terms in tracked regular files. Returns (redacted, unfixable): files
+    with NUL bytes are never rewritten and come back as unfixable."""
+    top = os.path.realpath(git('rev-parse', '--show-toplevel').strip())
     names = [n for n in git('ls-files', '-z').split('\0') if n]
     enc = [(t, t.encode('utf-8')) for t in terms]
     per_term: Dict[str, List[str]] = {}
+    unfixable: Dict[str, List[str]] = {}
     for name in names:
-        path = os.path.join(top, name)
-        if os.path.islink(path) or not os.path.isfile(path):
+        got = _read_regular(os.path.join(top, name))
+        if got is None:
             continue
-        with open(path, 'rb') as f:
-            data = f.read()
+        data, mode = got
+        if b'\0' in data:
+            for t, tb in enc:
+                if tb in data:
+                    unfixable.setdefault(t, []).append(name)
+            continue
         new = data
         for t, tb in enc:
             if tb in new:
                 new = new.replace(tb, REDACTED.encode())
                 per_term.setdefault(t, []).append(name)
         if new != data:
-            mode = os.stat(path).st_mode
-            tmp = path + '.privacy-scan.tmp'
-            with open(tmp, 'wb') as f:
-                f.write(new)
-            os.chmod(tmp, mode & 0o7777)
-            os.replace(tmp, path)
-    return [{'term_sha256': term_hash(t), 'files': files} for t, files in per_term.items()]
+            _write_beside(os.path.join(top, name), new, mode)
+    return ([{'term_sha256': term_hash(t), 'files': f} for t, f in per_term.items()],
+            [{'term_sha256': term_hash(t), 'files': f} for t, f in unfixable.items()])
 
 
 def cmd_fix(a: argparse.Namespace) -> int:
-    terms = load_terms(a.terms, a.ledger)
+    terms, short = load_terms(a.terms, a.ledger)
     os.chdir(git('rev-parse', '--show-toplevel').strip())
     branch = current_branch()
     if not branch:
@@ -282,7 +360,7 @@ def cmd_fix(a: argparse.Namespace) -> int:
     remote = 'refs/remotes/origin/' + branch
     squash_ref = remote if git_ok('rev-parse', '--verify', '--quiet', remote + '^{commit}') else a.base
     squash_base = resolve(squash_ref)
-    redacted = redact_tracked(terms)
+    redacted, unfixable = redact_tracked(terms)
     git('reset', '--soft', squash_base)
     git('add', '-u')
     if not git_ok('diff', '--cached', '--quiet'):
@@ -291,14 +369,17 @@ def cmd_fix(a: argparse.Namespace) -> int:
     out = hits.result()
     out['squash_base'] = squash_base
     out['redacted'] = redacted
-    emit(out, terms)
-    return 1 if hits.exact else 0
+    out['unfixable'] = unfixable
+    emit(out, terms, short)
+    return 1 if hits.exact or unfixable else 0
 
 
 # ------------------------------------------------------------------ commands
 
-def emit(obj: Dict[str, Any], terms: Sequence[str]) -> None:
-    sys.stdout.write(json.dumps(clean(obj, terms), indent=2, ensure_ascii=False) + '\n')
+def emit(obj: Dict[str, Any], terms: Sequence[str], short: int = 0) -> None:
+    if short:
+        obj['short_terms_skipped'] = short
+    sys.stdout.write(json.dumps(clean(obj, terms), indent=2, ensure_ascii=True) + '\n')
 
 
 def cmd_visibility(a: argparse.Namespace) -> int:
@@ -317,14 +398,14 @@ def cmd_visibility(a: argparse.Namespace) -> int:
 
 
 def cmd_scan(a: argparse.Namespace) -> int:
-    terms = load_terms(a.terms, a.ledger)
+    terms, short = load_terms(a.terms, a.ledger)
     hits = scan_range(a.base, a.upto, terms)
-    emit(hits.result(), terms)
+    emit(hits.result(), terms, short)
     return 1 if hits.exact else 0
 
 
 def cmd_text(a: argparse.Namespace) -> int:
-    terms = load_terms(a.terms, a.ledger)
+    terms, short = load_terms(a.terms, a.ledger)
     try:
         with open(a.file, 'r', encoding='utf-8', errors='surrogateescape') as f:
             text = f.read()
@@ -333,7 +414,7 @@ def cmd_text(a: argparse.Namespace) -> int:
     hits = Hits(terms)
     for line in text.split('\n'):
         hits.line(line, None, 'text')
-    emit(hits.result(), terms)
+    emit(hits.result(), terms, short)
     return 1 if hits.exact else 0
 
 

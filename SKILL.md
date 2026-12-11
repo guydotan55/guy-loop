@@ -161,10 +161,9 @@ launch: a clean tree and a usage check come before every slice's launch and
 every `--resume`, and each is watched with `--usage-stop 90`.
 If preflight shows Codex is logged out, stop and tell the user. Usage ≥ 90%
 (5-hour or weekly) or a usage-limit hit → the Opus fallback in
-[references/opus-fallback.md](references/opus-fallback.md).
-(plugs set: autonomous.md section 8). Opus finishes only
-the slice it took over; the next slice goes back to Codex when known usage is
-under 90% or unknown. Code reviews during the build follow
+[references/opus-fallback.md](references/opus-fallback.md). (plugs set: autonomous.md section 8).
+Opus finishes only the slice it took over; the next slice goes back to Codex
+when known usage is under 90% or unknown. Code reviews during the build follow
 [references/build-reviews.md](references/build-reviews.md).
 
 ## Step 6. Report

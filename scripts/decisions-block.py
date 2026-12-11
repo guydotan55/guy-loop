@@ -288,6 +288,8 @@ def scrub(text: str, l: Dict[str, Any]) -> str:
         s = q.get('written_by_session') if isinstance(q, dict) else None
         if isinstance(s, str):
             terms.add(s.strip())
+    # The block folds whitespace (one_line), so redact each term's folded form too.
+    terms |= set(one_line(t) for t in terms)
     text = PS.redact(text, PS.order_terms(terms))
     home = os.path.expanduser('~').rstrip('/')
     if len(home) > 1:

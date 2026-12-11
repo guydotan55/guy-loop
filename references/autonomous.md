@@ -90,7 +90,12 @@ the default). Write them as `<label> — <reason>`, e.g.
 `consultant (Fable) — Guy silent 1 h`. A default, where no model answered, is
 `default — no consultant answer`. Never write a consultant answer as the
 user's. The ledger keeps `label`, `reason`, `basis` and `sources` as separate
-fields of the question.
+fields of the question. Record a consultant answer with
+`<ledger> question-set --run <id> --qid <qid> status='"settled"' answer=<json> source='"session"' answered_by='"consultant"' label='"<label>"' reason='"<reason>"' basis='"<grounded|guess>"' sources=<json list> written_by_session='"<session id>"'`
+and a default with
+`<ledger> question-set --run <id> --qid <qid> status='"settled"' answer=<json> source='"session"' answered_by='"default"' reason='"no consultant answer"' written_by_session='"<session id>"'`
+(`<session id>` = `$CLAUDE_CODE_SESSION_ID`). The PR's Decisions block reads
+these fields (section 13).
 
 **Caller duty.** A missing or invalid block → re-dispatch once with
 `model: "opus"`, same brief, uncounted, labelled `consultant (Opus, retry)`.
@@ -168,7 +173,7 @@ Codex launch: `<ledger> set --run <id> codex_attempt='"<attempt dir>"'`.
 After every ledger change, mirror it:
 `<ask_human> ledger --run <id> --file <ledger path>`. The commands:
 `init`, `set`, `progress`, `question-add`, `question-set`, `outage-open`,
-`outage-close`, `skip`, `list-add`, `show`.
+`outage-close`, `skip`, `list-add`, `privacy-alert-add`, `show`.
 
 ## 4. Run line refresh, resume, `/clear`
 
@@ -602,7 +607,11 @@ the latest irreversible `expires_at` (parked) or the earliest open
 timer, the consultant, a default), report it with
 `<ask_human> answer <code> --source session --text <X>` whenever it can, so
 the CLI drops queued sends and uses X in late acks. Never for an irreversible
-code.
+code (except "superseded by", section 10). Record every settlement in the
+ledger too: a consultant answer or a default with section 2's lines; a code
+settled only to hand over to a new one ("moved to q-<new>", section 6;
+"superseded by q-<new>", section 10) with
+`<ledger> question-set --run <id> --qid <old qid> status='"settled"' answer='"<moved to|superseded by> q-<new>"' source='"session"' written_by_session='"<session id>"'`.
 
 **The quiet window** (Shabbat). The CLI holds sends and question clocks in a
 weekly window and on the holidays of its list. `<ask_human> window` prints
@@ -665,8 +674,10 @@ repeat `ask` with the same `--qid` is safe.
    - **Already public**: when the terms list or the consultant sources grow
      after the first push, scan `--base <base> --upto origin/<branch>`. Each
      new (term, commit) hit gets one 🔴 alert, "already public in <commit>;
-     the force push is yours to do", recorded in the ledger
-     (`privacy_alerts`) and never sent again. Keep pushing new commits.
+     the force push is yours to do", recorded in the ledger with
+     `<ledger> privacy-alert-add --run <id> --json '{"term_sha256": "<sha>", "commit": "<commit>"}'`
+     (the scan's hit, kept once) and never sent again. Keep pushing new
+     commits.
 3. **PR text** (public repo): write the title and body to a file and run
    `privacy-scan.py text --file <f> --terms … --ledger …` before
    `gh pr create`, and before every `gh pr comment` and PR edit.

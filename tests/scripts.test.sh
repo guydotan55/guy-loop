@@ -307,6 +307,29 @@ t_outages
 t_skip_and_lists
 t_unknown_run
 
+# privacy-alert-add appends one object; the same object twice is kept once.
+t_privacy_alert_add() {
+  reset_state
+  new_run || { bad privacy_alert_add "init"; return; }
+  local a='{"term_sha256":"aa11","commit":"c0ffee"}'
+  "$PY" "$LEDGER" privacy-alert-add --run "$RUN" --json "$a" || { bad privacy_alert_add "add 1"; return; }
+  "$PY" "$LEDGER" privacy-alert-add --run "$RUN" --json "$a" || { bad privacy_alert_add "add again"; return; }
+  "$PY" "$LEDGER" privacy-alert-add --run "$RUN" --json '{"term_sha256":"bb22","commit":"c0ffee"}' || { bad privacy_alert_add "add 2"; return; }
+  local got
+  got="$(jget "$RFILE" 'l["privacy_alerts"]')"
+  [ "$got" = "[{'term_sha256': 'aa11', 'commit': 'c0ffee'}, {'term_sha256': 'bb22', 'commit': 'c0ffee'}]" ] \
+    || { bad privacy_alert_add "$got"; return; }
+  local bad_json
+  for bad_json in '["x"]' 'not json' '{"ran":true}'; do
+    if "$PY" "$LEDGER" privacy-alert-add --run "$RUN" --json "$bad_json" > /dev/null 2>&1; then
+      bad privacy_alert_add "accepted $bad_json"; return
+    fi
+  done
+  ok privacy_alert_add
+}
+
+t_privacy_alert_add
+
 # ---------------------------------------------------------------------------
 # scripts/privacy-scan.py (plan task G2). Temp git repos with a local bare remote.
 # Every "private-looking" value here is fake; the two that would trip the repo's
@@ -596,6 +619,94 @@ t_ps_visibility
 t_ps_branch_name
 t_ps_text
 t_ps_shape_patterns
+# A new file whose non-ASCII name holds a term is an exact hit (no quoted path).
+t_ps_nonascii_name() {
+  ps_repo nonascii
+  local term='café-secret-9' terms="$TMP/terms-nonascii.txt"
+  printf '%s\n' "$term" > "$terms"
+  printf 'clean\n' > "$W/$term.txt"
+  git -C "$W" add -- "$term.txt" && git -C "$W" commit -qm 'add file'
+  psrun scan --base main --terms "$terms" --ledger "$PSLEDGER"
+  local rc=$?
+  [ "$rc" -eq 1 ] || { bad ps_nonascii_name "scan exit $rc (want 1): $(cat "$TMP/ps.out")"; return; }
+  [ "$(jget "$TMP/ps.out" '[(h["term_sha256"], h["where"]) for h in l["exact"]]')" = "[('$(th "$term")', 'diff')]" ] \
+    || { bad ps_nonascii_name "hits $(cat "$TMP/ps.out")"; return; }
+  ok ps_nonascii_name
+}
+
+# Every git call has a timeout: a hung git ends the scan with exit 3.
+t_ps_git_timeout() {
+  ps_repo timeout
+  mkdir -p "$TMP/bin-slowgit"
+  printf '#!/bin/sh\nexec sleep 30\n' > "$TMP/bin-slowgit/git"
+  chmod +x "$TMP/bin-slowgit/git"
+  (cd "$W" && PATH="$TMP/bin-slowgit:$PATH" PRIVACY_SCAN_GIT_TIMEOUT=1 \
+    "$PY" "$PS" scan --base main --terms "$TERMS" --ledger "$PSLEDGER") > "$TMP/ps.out" 2> "$TMP/ps.err"
+  local rc=$?
+  [ "$rc" -eq 3 ] || { bad ps_git_timeout "exit $rc (want 3): $(cat "$TMP/ps.err")"; return; }
+  grep -qF 'timed out' "$TMP/ps.err" || { bad ps_git_timeout "stderr: $(cat "$TMP/ps.err")"; return; }
+  ok ps_git_timeout
+}
+
+# A file with NUL bytes is never rewritten: reported unfixable, fix exits 1.
+t_ps_fix_nul() {
+  ps_repo nul
+  printf 'bin\000ary %s\n' "$T_WORD" > "$W/blob.bin"
+  git -C "$W" add blob.bin && git -C "$W" commit -qm 'blob'
+  local before
+  before="$(sha "$W/blob.bin")"
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'blob'
+  local rc=$?
+  [ "$rc" -eq 1 ] || { bad ps_fix_nul "fix exit $rc (want 1): $(cat "$TMP/ps.err")"; return; }
+  [ "$(sha "$W/blob.bin")" = "$before" ] || { bad ps_fix_nul "the binary file was rewritten"; return; }
+  [ "$(jget "$TMP/ps.out" '[(u["term_sha256"], u["files"]) for u in l["unfixable"]]')" = "[('$(th "$T_WORD")', ['blob.bin'])]" ] \
+    || { bad ps_fix_nul "unfixable: $(cat "$TMP/ps.out")"; return; }
+  ok ps_fix_nul
+}
+
+# A tracked symlink is never followed: the file it points at is left alone.
+t_ps_fix_symlink() {
+  ps_repo symlink
+  printf 'outside %s\n' "$T_WORD" > "$TMP/ps-outside.txt"
+  ln -s "$TMP/ps-outside.txt" "$W/link.txt"
+  git -C "$W" add link.txt && git -C "$W" commit -qm 'link'
+  ps_commit notes.md "plain $T_WORD" 'notes'
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'notes'
+  grep -qF "$T_WORD" "$TMP/ps-outside.txt" || { bad ps_fix_symlink "followed the symlink"; return; }
+  [ -L "$W/link.txt" ] || { bad ps_fix_symlink "the link was replaced"; return; }
+  if grep -qF "$T_WORD" "$W/notes.md"; then bad ps_fix_symlink "the plain file was not fixed"; return; fi
+  ok ps_fix_symlink
+}
+
+# Terms under 3 characters are skipped (file and ledger); only their count is reported.
+t_ps_short_terms() {
+  ps_repo short
+  local terms="$TMP/terms-short.txt" led="$TMP/ps-ledger-short.json"
+  printf '%s\n' 'ab' 'x' "$T_WORD" > "$terms"
+  "$PY" - "$PSLEDGER" "$led" <<'PYEOF'
+import json, sys
+l = json.load(open(sys.argv[1], encoding='utf-8'))
+l['questions'][1]['sources'] = ['zz']
+json.dump(l, open(sys.argv[2], 'w', encoding='utf-8'))
+PYEOF
+  ps_commit s.txt 'ab x zz' 'short'
+  psrun scan --base main --terms "$terms" --ledger "$led"
+  local rc=$?
+  [ "$rc" -eq 0 ] || { bad ps_short_terms "scan exit $rc (want 0): $(cat "$TMP/ps.out")"; return; }
+  grep -qF 'skipped 3 terms shorter than 3 characters' "$TMP/ps.err" || { bad ps_short_terms "stderr: $(cat "$TMP/ps.err")"; return; }
+  [ "$(jget "$TMP/ps.out" 'l["short_terms_skipped"]')" = 3 ] || { bad ps_short_terms "count: $(cat "$TMP/ps.out")"; return; }
+  ps_commit s.txt "long $T_WORD" 'long'
+  psrun scan --base main --terms "$terms" --ledger "$led"
+  rc=$?
+  [ "$rc" -eq 1 ] || { bad ps_short_terms "a long term is still an exact hit (exit $rc)"; return; }
+  ok ps_short_terms
+}
+
+t_ps_nonascii_name
+t_ps_git_timeout
+t_ps_fix_nul
+t_ps_fix_symlink
+t_ps_short_terms
 t_ps_output_never_has_term
 
 # ---------------------------------------------------------------------------
@@ -799,6 +910,52 @@ t_db_empty_omitted
 t_db_order
 t_db_not_done
 t_db_usage
+
+# The ledger lines of references/autonomous.md (sections 2 and 11), run as written,
+# give the rows decisions-block prints.
+t_db_doc_lines() {
+  reset_state
+  new_run || { bad db_doc_lines "init"; return; }
+  local s='sess-doc-1'
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid q1-arch --kind your_call --deadline 1765200000 --code q-aaaaa || { bad db_doc_lines "add q1"; return; }
+  "$PY" "$LEDGER" question-set --run "$RUN" --qid q1-arch status='"settled"' answer='"B"' source='"session"' answered_by='"consultant"' label='"consultant (Fable)"' reason='"Guy silent 1 h"' basis='"grounded"' sources='["doc-note.md"]' written_by_session="\"$s\"" \
+    || { bad db_doc_lines "set q1"; return; }
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid q2-port --kind question --deadline 1765200000 --code q-bbbbb || { bad db_doc_lines "add q2"; return; }
+  "$PY" "$LEDGER" question-set --run "$RUN" --qid q2-port status='"settled"' answer='"8080"' source='"session"' answered_by='"default"' reason='"no consultant answer"' written_by_session="\"$s\"" \
+    || { bad db_doc_lines "set q2"; return; }
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid q3-db --kind question --deadline 1765200000 --code q-ccccc || { bad db_doc_lines "add q3"; return; }
+  "$PY" "$LEDGER" question-set --run "$RUN" --qid q3-db status='"settled"' answer='"moved to q-ddddd"' source='"session"' written_by_session="\"$s\"" \
+    || { bad db_doc_lines "set q3"; return; }
+  dbrun --run "$RUN" --visibility public
+  [ "$DBRC" = 0 ] || { bad db_doc_lines "exit $DBRC: $(cat "$TMP/db.err")"; return; }
+  section Decisions | grep -F 'q1-arch' | grep -qF 'B — consultant (Fable) — Guy silent 1 h (grounded)' \
+    || { bad db_doc_lines "q1: $(cat "$TMP/db.out")"; return; }
+  section Decisions | grep -F 'q2-port' | grep -qF '8080 — default — no consultant answer' \
+    || { bad db_doc_lines "q2: $(cat "$TMP/db.out")"; return; }
+  section Decisions | grep -F 'q3-db' | grep -qE ': moved to q-ddddd$' || { bad db_doc_lines "q3: $(cat "$TMP/db.out")"; return; }
+  if grep -qF -e doc-note -e "$s" "$TMP/db.out"; then bad db_doc_lines "public output has a source or session"; return; fi
+  ok db_doc_lines
+}
+
+# A term with two spaces is redacted even after the text is folded to one line.
+t_db_two_space_term() {
+  reset_state
+  "$PY" - "$FIX" "$TMP/db-ledger2.json" <<'PYEOF'
+import json, sys
+l = json.load(open(sys.argv[1], encoding='utf-8'))
+l['questions'][1]['sources'] = ['two  space-src']
+l['questions'][1]['answer'] = 'B per two  space-src'
+json.dump(l, open(sys.argv[2], 'w', encoding='utf-8'))
+PYEOF
+  dbrun --ledger "$TMP/db-ledger2.json" --visibility public
+  [ "$DBRC" = 0 ] || { bad db_two_space_term "exit $DBRC"; return; }
+  if grep -qF -e 'two space-src' -e 'two  space-src' "$TMP/db.out"; then bad db_two_space_term "$(cat "$TMP/db.out")"; return; fi
+  section Decisions | grep -F 'q2-arch' | grep -qF 'B per <redacted>' || { bad db_two_space_term "$(cat "$TMP/db.out")"; return; }
+  ok db_two_space_term
+}
+
+t_db_doc_lines
+t_db_two_space_term
 
 echo "scripts tests: $PASS passed, $FAILED failed"
 if [ "$FAILED" -ne 0 ]; then

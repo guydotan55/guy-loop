@@ -90,7 +90,11 @@ for s in '~/.claude/guy-loop.local.md' 'consultant_register' 'privacy_terms' \
          '/code-review ultra' 'privacy-scan.py' 'decisions-block.py' 'Never merges' \
          'rename the branch before the push' '`ask` exit 5 (expired) is not an outage' \
          'the result ack names the head sha that ran' \
-         'queued_reason: bridge' 'bridge down (queued)' 'outage-close'; do
+         'queued_reason: bridge' 'bridge down (queued)' 'outage-close' \
+         "<ledger> question-set --run <id> --qid <qid> status='\"settled\"' answer=<json> source='\"session\"' answered_by='\"consultant\"' label='\"<label>\"' reason='\"<reason>\"' basis='\"<grounded|guess>\"' sources=<json list> written_by_session='\"<session id>\"'" \
+         "<ledger> question-set --run <id> --qid <qid> status='\"settled\"' answer=<json> source='\"session\"' answered_by='\"default\"' reason='\"no consultant answer\"' written_by_session='\"<session id>\"'" \
+         "<ledger> question-set --run <id> --qid <old qid> status='\"settled\"' answer='\"<moved to|superseded by> q-<new>\"' source='\"session\"' written_by_session='\"<session id>\"'" \
+         "<ledger> privacy-alert-add --run <id> --json '{\"term_sha256\": \"<sha>\", \"commit\": \"<commit>\"}'"; do
   has "$AU" "$s"
 done
 
@@ -114,6 +118,8 @@ LOGGED='If preflight shows Codex is logged out, stop and tell the user. Usage â‰
 has "$SK" "including the spec.** $MODE Skip it only if the user already said"
 has "$SK" ". $NOBODY This holds unless plugs are set (autonomous.md). Never answer for the user."
 has "$SK" ". $LOGGED (plugs set: autonomous.md section 8)."
+grep -qF '[references/opus-fallback.md](references/opus-fallback.md). (plugs set: autonomous.md section 8).' "$SK" \
+  || fail "$SK Step 5: the plug pointer must be on the line that ends the logged-out sentence"
 has "$SK" 'Plugs set: [references/autonomous.md](references/autonomous.md) section 12'
 # Plug runs: fix rounds until clean, logged-out Codex is not a stop (L46/L47, autonomous.md 8 and 12).
 has "$FB" 'Plugs set: autonomous.md section 8 replaces this rule.'
