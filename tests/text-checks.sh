@@ -94,4 +94,45 @@ for s in '~/.claude/guy-loop.local.md' 'consultant_register' 'privacy_terms' \
   has "$AU" "$s"
 done
 
+# 7. SKILL.md third mode, red flags, README, CHANGELOG (plan task G5).
+SK=SKILL.md
+for s in 'Autonomous' 'references/autonomous.md' 'only when plugs are set' 'SAT_RUNNER_RUN_ID' \
+         'Plugs set? Read [references/autonomous.md](references/autonomous.md) and do its run start before this question'; do
+  has "$SK" "$s"
+done
+grep -q '^description: A spec-to-build loop with three modes' "$SK" \
+  || fail "$SK front matter: description must name three modes"
+grep -qF '| | Full loop | Skinny loop | Autonomous |' "$SK" \
+  || fail "$SK mode table: missing the Autonomous column"
+grep -qF -- '- [references/autonomous.md](references/autonomous.md)' "$SK" \
+  || fail "$SK reference list: missing references/autonomous.md"
+# Acceptance 1: spec 1's no-plug sentences stay verbatim, each a whole sentence,
+# and each plug pointer is a new sentence right after it, never inside it.
+MODE='One AskUserQuestion: "Full loop" (brainstorm + grill me, Opus spec reviews until clean, a plan review, then Codex) or "Skinny loop" (a few quick questions, 1 Opus spec review, one fix round, plan, then Codex).'
+NOBODY='**Nobody to answer** (headless or unattended run, no AskUserQuestion): stop at the first question the loop needs answered, including this one, and report what you were about to ask.'
+LOGGED='If preflight shows Codex is logged out, stop and tell the user. Usage ≥ 90% (5-hour or weekly) or a usage-limit hit → the Opus fallback in [references/opus-fallback.md](references/opus-fallback.md).'
+has "$SK" "including the spec.** $MODE Skip it only if the user already said"
+has "$SK" ". $NOBODY This holds unless plugs are set (autonomous.md). Never answer for the user."
+has "$SK" ". $LOGGED (plugs set: autonomous.md section 8)."
+has "$SK" 'Plugs set: [references/autonomous.md](references/autonomous.md) section 12'
+# Plug runs: fix rounds until clean, logged-out Codex is not a stop (L46/L47, autonomous.md 8 and 12).
+has "$FB" 'Plugs set: autonomous.md section 8 replaces this rule.'
+has "$FB" 'Plugs set: the fix rounds repeat until clean instead (autonomous.md section 12).'
+has references/build-reviews.md 'Plugs set: fix + re-review repeat until clean, with no cap and no question ([autonomous.md](autonomous.md) section 12).'
+has references/build-reviews.md 'Plugs set ([autonomous.md](autonomous.md) section 12):'
+RF=references/red-flags.md
+for row in '| "Plugs are set, I'"'"'ll use AskUserQuestion anyway" | No' \
+           '| "Guy is silent, I'"'"'ll stop and wait" | No' \
+           '| "I'"'"'ll edit the ledger JSON by hand" | No' \
+           '| "A builder may send it, it'"'"'s just one message" | No' \
+           '| "The consultant said so, I'"'"'ll write it as Guy'"'"'s decision" | No' \
+           '| "Autonomous run, I'"'"'ll merge the PR" | No'; do
+  grep -qF -- "$row" "$RF" || fail "$RF: missing the row starting: $row"
+done
+for s in 'ask-human CLI' '30 minutes' 'scripts/ledger.py' 'NEEDS-APPROVAL' '<label> — <reason>' 'never merges'; do
+  has "$RF" "$s"
+done
+grep -q '^## Autonomous mode (optional plugs)' README.md || fail "README.md: missing '## Autonomous mode (optional plugs)'"
+grep -q '^## 0\.5\.0 - ' CHANGELOG.md || fail "CHANGELOG.md: missing the 0.5.0 entry"
+
 echo "TEXT CHECKS OK"

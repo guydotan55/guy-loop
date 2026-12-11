@@ -20,3 +20,9 @@ Read this first, before Step 0's mode question. If you catch yourself thinking a
 | "Codex is at 90% / hit its limit, I'll stop and ask" | No: hand over to Opus per Step 5. Only a logged-out Codex stops. |
 | "I'll self-review the plan, I wrote it" | Author review never counts. Full: dispatch the plan review. Skinny: no plan review at all, and no self-review in its place. |
 | "Brainstorming says invoke writing-plans now" | Not inside guy-loop. Spec reviews come first. |
+| "Plugs are set, I'll use AskUserQuestion anyway" | No: ask in the chat and through the ask-human CLI at once ([autonomous.md](autonomous.md) section 5). |
+| "Guy is silent, I'll stop and wait" | No: with plugs, after 30 minutes of silence the run turns Autonomous (autonomous.md section 6). Without plugs, Step 0's "Nobody to answer" rule holds. |
+| "I'll edit the ledger JSON by hand" | No: every ledger change goes through `scripts/ledger.py`. |
+| "A builder may send it, it's just one message" | No: builders never send anything; it's a NEEDS-APPROVAL step (autonomous.md section 9). |
+| "The consultant said so, I'll write it as Guy's decision" | No: write the consultant's label and reason, `<label> — <reason>`. Only the user's own answers are the user's decisions. |
+| "Autonomous run, I'll merge the PR" | No: guy-loop never merges; the run ends with a PR and the user merges it. |

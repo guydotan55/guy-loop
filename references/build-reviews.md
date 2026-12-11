@@ -27,7 +27,9 @@ SDD dir: `~/.claude/plugins/cache/claude-plugins-official/superpowers/<version>/
    fixed and the fix broke nothing. A second fix round needs the user
    (attended) or ends the run `stopped:second-fix-round` (runner). After an
    Opus takeover, the fix round follows rule 9 of
-   [opus-fallback.md](opus-fallback.md).
+   [opus-fallback.md](opus-fallback.md). Plugs set: fix + re-review repeat
+   until clean, with no cap and no question
+   ([autonomous.md](autonomous.md) section 12).
 5. **End of build**: the final review below. Start it yourself when the run is
    autonomous or unattended (nobody to answer), or when Guy said to run the loop
    all the way ("all the way", "to the end", "autonomous", "don't wait for me").
@@ -48,6 +50,11 @@ in an autonomous or unattended run, or when Guy said to run the loop all the way
 ("all the way", "to the end", "autonomous", "don't wait for me"). In every other
 case, offer it and start only after Guy says yes. Each slice reviewer saw one slice; this checks how they fit together. Its
 size follows the mode Guy picked at the start.
+Plugs set ([autonomous.md](autonomous.md) section 12): the mode picked at the
+start (by the user or the consultant) sets the size; full adds
+adversarial-review without asking when the branch is risky; the fix round and
+its re-review repeat until no Blocker or Major remains, and leftover Minors go
+to the top of the PR.
 
 `MERGE_BASE` = `git merge-base <base-branch> HEAD`. Build the package with
 `bash <SDD>/scripts/review-package <plan> <MERGE_BASE> <HEAD>`.

@@ -57,6 +57,8 @@ The loop asks first which mode to run:
 
 Say `/guy-loop skinny ...` or `/guy-loop full ...` to skip the question.
 
+If you set up the optional plugs, the question offers a third mode, Autonomous: see [Autonomous mode](#autonomous-mode-optional-plugs). Without plugs nothing changes.
+
 ## Workflow
 
 ```mermaid
@@ -108,6 +110,28 @@ If you install somewhere other than `~/.claude/skills/guy-loop`, the reviewer br
 ## How it works
 
 Step 0 asks full or skinny, collects the out-of-scope list and verified facts, and sets up the worktree; your answers become locked decisions from Step 1 on and grow every round. Step 1 writes the spec (full: brainstorm + grill me; skinny: quick questions and a risk check; no draft approval in either). Steps 2 and 4 dispatch the reviewers (skinny: one Opus reviewer in Step 2, and Step 4 is skipped). Step 3 writes the plan. Step 5 launches Codex through codex-use (Opus takes over at 90%), whose model and effort dialog is the checkpoint. Step 6 reports spec path, verdicts, changes, open items and the Codex run id. Everything is in [SKILL.md](SKILL.md).
+
+## Autonomous mode (optional plugs)
+
+For runs you start and walk away from. It needs two things you provide yourself, named in a private plug file, `~/.claude/guy-loop.local.md`:
+
+```
+consultant: <a consultant skill that answers the loop's questions>
+consultant_register: <its register command; the run id is appended>
+ask_human: <an ask-human CLI that sends questions to a chat app and returns the answers>
+privacy_terms: <a private file, one exact term per line, never to be pushed>
+```
+
+With both `consultant` and `ask_human` set:
+
+- Every question goes out twice at once: in the Claude chat and through the ask-human CLI (a poll in the chat app). Whichever answer comes first counts. AskUserQuestion is not used.
+- The mode question offers a third option, **Autonomous**. After 30 minutes of silence an attended run turns Autonomous too, and tells you so.
+- In Autonomous the consultant answers and picks full or skinny with the risk check. Its answers are labelled as the consultant's, with a reason, never written as yours. Questions that are yours to decide (money, sending anything to anyone, deleting real data, public or client text, architecture) go to you as one batch with a 1-hour clock; silence means the consultant's pick is used and marked so.
+- Reviews run on Opus, the build on Codex gpt-6.1-sol high, with Opus taking over when Codex runs low, is logged out or fails. Steps that can't be undone wait for your explicit yes.
+- It never stops mid-run and never merges: it ends with a PR whose top lists every decision and who made it, and you merge. On a public repo, every push and the PR text are checked against your private terms first.
+- The run's state lives in a ledger file written only by `scripts/ledger.py`.
+
+No plug file, `ask_human` without `consultant`, or an unattended runner session (`SAT_RUNNER_RUN_ID` set): the loop runs exactly as described above. The details are in [references/autonomous.md](references/autonomous.md).
 
 ## Safety
 

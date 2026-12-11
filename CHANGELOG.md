@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.5.0 - <merge date>
+
+- Autonomous mode, a third mode offered only when private plugs are set (`~/.claude/guy-loop.local.md`: a consultant skill, an ask-human CLI, a private terms file). Every question goes to the chat and through the ask-human CLI at once; 30 minutes of silence turns the run Autonomous; the consultant answers with a label and reason, your-call questions get a 1-hour clock; reviews on Opus, the build on Codex gpt-6.1-sol high with more Opus takeovers (logged out, launch failure, mid-build failure); per-slice and final-review fix rounds repeat until clean; it never stops mid-run and never merges. New `references/autonomous.md` and `scripts/ledger.py`.
+- No plugs, or an unattended runner session (`SAT_RUNNER_RUN_ID` set): unchanged.
+- New red flags for plug runs.
+
 ## 0.4.1 - 2026-12-09
 
 - The final whole-branch review starts by itself when the run is autonomous or unattended, or when Guy said to run the loop all the way ("all the way", "to the end", "autonomous", "don't wait for me"). Every other run still offers it and waits for a yes. On a risky branch in an "all the way" run, the adversarial-review question is asked while the other two lenses already run; with nobody to answer, adversarial is skipped and the report says so.
