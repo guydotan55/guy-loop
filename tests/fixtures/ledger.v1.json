@@ -1,0 +1,119 @@
+{
+  "version": 1,
+  "run_id": "run-20261207-1430-a1b2",
+  "machine": "mac",
+  "mode": "autonomous",
+  "state": "running",
+  "step": "build:slice-2",
+  "updated_at": 1765110000,
+  "worktree": "/tmp/guy-loop-fixture/wt",
+  "pid": 4242,
+  "codex_attempt": "/tmp/guy-loop-fixture/codex/attempt-1",
+  "questions": [
+    {
+      "qid": "q1-mode",
+      "code": "q-7k2mx",
+      "kind": "mode",
+      "asked_at": 1765100000,
+      "deadline": 1765101800,
+      "status": "answered",
+      "answer": "Full loop",
+      "source": "whatsapp",
+      "answered_by": "guy",
+      "written_by_session": "sess-fixture-1"
+    },
+    {
+      "qid": "q2-arch",
+      "code": "q-3n8pz",
+      "kind": "your_call",
+      "batch": "b1",
+      "asked_at": 1765102000,
+      "deadline": 1765105600,
+      "status": "settled",
+      "answer": "B",
+      "source": "session",
+      "answered_by": "consultant",
+      "written_by_session": "sess-fixture-1",
+      "label": "consultant (Fable)",
+      "reason": "Guy silent 1 h",
+      "basis": "grounded",
+      "sources": [
+        "fixture-note.md"
+      ]
+    },
+    {
+      "qid": "q3-send",
+      "code": "q-9xk4t",
+      "kind": "irreversible",
+      "asked_at": 1765105000,
+      "deadline": 1765108600,
+      "status": "open",
+      "answer": null,
+      "source": null,
+      "answered_by": null,
+      "written_by_session": null,
+      "irreversible": {
+        "step": "send launch note",
+        "branch": "feat/fixture",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "pr_url": null,
+        "expires_at": 1765191400,
+        "q_file": "/tmp/guy-loop-fixture/q3.json",
+        "calls": [
+          {
+            "i": 1,
+            "sha256": "d7077f9322f21225457e625e05904d16ed47ae2c45771981fee8d2c5f866958a",
+            "files": []
+          },
+          {
+            "i": 2,
+            "sha256": "0e9f984163606c314ded5f2b6a9060d7293fe21c13d7d47352c3d6b8dc10d0d0",
+            "files": [
+              {
+                "path": "/tmp/guy-loop-fixture/wt/scripts/send.sh",
+                "sha256": "0df38310d81a19fe4ef65a8dc14d51738c9bbaa0e5b84b5e93d907cb45d1d06a"
+              }
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "qid": "q4-delete",
+      "code": null,
+      "kind": "irreversible",
+      "asked_at": 1765106000,
+      "deadline": 1765109600,
+      "status": "open",
+      "answer": "yes",
+      "source": "chat",
+      "answered_by": "guy",
+      "written_by_session": "sess-fixture-1",
+      "irreversible": {
+        "step": "delete fixture branch",
+        "branch": "feat/fixture",
+        "commit": "0123456789abcdef0123456789abcdef01234567",
+        "pr_url": null,
+        "expires_at": 1765192400,
+        "q_file": "/tmp/guy-loop-fixture/q4.json",
+        "calls": [
+          {
+            "i": 1,
+            "sha256": "9cb8954a0e40df486db2301a7536039a24a905d789a22cad0cbf3dbbcd303bd7",
+            "files": []
+          }
+        ]
+      }
+    }
+  ],
+  "outages": [
+    {
+      "from": 1765105500,
+      "to": null,
+      "verb": "ask",
+      "error": "ssh: connect timed out"
+    }
+  ],
+  "skipped": [],
+  "fable_count": 3
+}

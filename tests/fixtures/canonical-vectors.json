@@ -1,0 +1,35 @@
+{
+  "valid": [
+    {"name": "bash-simple", "call": {"tool": "Bash", "command": "echo hi"}, "bytes_hex": "7b22636f6d6d616e64223a226563686f206869222c22746f6f6c223a2242617368227d", "sha256": "d7077f9322f21225457e625e05904d16ed47ae2c45771981fee8d2c5f866958a"},
+    {"name": "mcp-hebrew-emoji", "call": {"tool": "mcp__plugin_github_github__create_pull_request", "arguments": {"title": "\u05e9\u05dc\u05d5\u05dd \ud83d\ude00", "owner": "o", "draft": false, "n": 3}}, "bytes_hex": "7b22617267756d656e7473223a7b226472616674223a66616c73652c226e223a332c226f776e6572223a226f222c227469746c65223a22d7a9d79cd795d79d20f09f9880227d2c22746f6f6c223a226d63705f5f706c7567696e5f6769746875625f6769746875625f5f6372656174655f70756c6c5f72657175657374227d", "sha256": "0e9f984163606c314ded5f2b6a9060d7293fe21c13d7d47352c3d6b8dc10d0d0"},
+    {"name": "key-order-astral", "call": {"tool": "mcp__x__y", "arguments": {"\uffff": 1, "\ud83d\ude00": 2}}, "bytes_hex": "7b22617267756d656e7473223a7b22efbfbf223a312c22f09f9880223a327d2c22746f6f6c223a226d63705f5f785f5f79227d", "sha256": "9cb8954a0e40df486db2301a7536039a24a905d789a22cad0cbf3dbbcd303bd7"},
+    {"name": "bash-quotes", "call": {"tool": "Bash", "command": "printf '%s\\n' \"a\\\"b\" \\\\ $HOME"}, "bytes_hex": "7b22636f6d6d616e64223a227072696e7466202725735c5c6e27205c22615c5c5c22625c22205c5c5c5c2024484f4d45222c22746f6f6c223a2242617368227d", "sha256": "4fc3a738feabd86de5aeb0e883484e734f96a350812fdef0b229c117030fc098"},
+    {"name": "bash-controls", "call": {"tool": "Bash", "command": "a\nb\tc\u0001d\u007fe\rf\bg\fh\u001fi\u0000j"}, "bytes_hex": "7b22636f6d6d616e64223a22615c6e625c74635c7530303031647f655c72665c62675c66685c7530303166695c75303030306a222c22746f6f6c223a2242617368227d", "sha256": "81472ec4ff817bdcf6842fa017bfd42cb2a96fd42730e65c5caa49da38dddf76"},
+    {"name": "u2028", "call": {"tool": "Bash", "command": "a\u2028b\u2029c"}, "bytes_hex": "7b22636f6d6d616e64223a2261e280a862e280a963222c22746f6f6c223a2242617368227d", "sha256": "f96582a9912e3290be83080e5f68ed7d45ea31482f0327ca5b343ad048a30fcd"},
+    {"name": "mcp-nested", "call": {"tool": "mcp__srv-1__do_it", "arguments": {"z": {"y": {"b": 1, "a": 2, "B": 3, "_": 4}, "x": [{"k2": "v", "k1": [3, 2, 1]}, {"b": null, "a": true}]}, "a": [[], {}, [{"d": "D", "c": "C"}]], "M": "upper sorts first"}}, "bytes_hex": "7b22617267756d656e7473223a7b224d223a22757070657220736f727473206669727374222c2261223a5b5b5d2c7b7d2c5b7b2263223a2243222c2264223a2244227d5d5d2c227a223a7b2278223a5b7b226b31223a5b332c322c315d2c226b32223a2276227d2c7b2261223a747275652c2262223a6e756c6c7d5d2c2279223a7b2242223a332c225f223a342c2261223a322c2262223a317d7d7d2c22746f6f6c223a226d63705f5f7372762d315f5f646f5f6974227d", "sha256": "c0974915af4bfaf4dbcce23872f6474e74bd7389528d2cbbd464707eb53a76d0"},
+    {"name": "mcp-scalars", "call": {"tool": "mcp__a__b", "arguments": {"t": true, "f": false, "n": null, "zero": 0, "neg": -5, "max": 9007199254740991, "min": -9007199254740991}}, "bytes_hex": "7b22617267756d656e7473223a7b2266223a66616c73652c226d6178223a393030373139393235343734303939312c226d696e223a2d393030373139393235343734303939312c226e223a6e756c6c2c226e6567223a2d352c2274223a747275652c227a65726f223a307d2c22746f6f6c223a226d63705f5f615f5f62227d", "sha256": "d27c0da0a7c259d74681e8640a4cd882e9b7f1782cfb39f0969368b6bdb7c3e5"},
+    {"name": "mcp-empty-args", "call": {"tool": "mcp__a__b", "arguments": {}}, "bytes_hex": "7b22617267756d656e7473223a7b7d2c22746f6f6c223a226d63705f5f615f5f62227d", "sha256": "3d0cd2681aec88aaf01652519b9486fa5fdd589790f887091254bbab2f6cbe22"}
+  ],
+  "invalid": [
+    {"name": "float", "call": {"tool": "mcp__x__y", "arguments": {"n": 1.5}}},
+    {"name": "float-integral", "call": {"tool": "mcp__x__y", "arguments": {"n": 1.0}}},
+    {"name": "exponent", "call": {"tool": "mcp__x__y", "arguments": {"n": 1e3}}},
+    {"name": "neg-zero", "call": {"tool": "mcp__x__y", "arguments": {"n": -0.0}}},
+    {"name": "nested-float", "call": {"tool": "mcp__x__y", "arguments": {"a": [{"b": [2.5]}]}}},
+    {"name": "big-int", "call": {"tool": "mcp__x__y", "arguments": {"n": 9007199254740992}}},
+    {"name": "big-int-neg", "call": {"tool": "mcp__x__y", "arguments": {"n": -9007199254740992}}},
+    {"name": "extra-key", "call": {"tool": "Bash", "command": "echo hi", "description": "x"}},
+    {"name": "no-command", "call": {"tool": "Bash"}},
+    {"name": "bash-with-arguments", "call": {"tool": "Bash", "arguments": {"command": "echo hi"}}},
+    {"name": "bash-command-not-string", "call": {"tool": "Bash", "command": ["echo", "hi"]}},
+    {"name": "mcp-with-command", "call": {"tool": "mcp__x__y", "command": "echo hi"}},
+    {"name": "mcp-args-not-object", "call": {"tool": "mcp__x__y", "arguments": ["x"]}},
+    {"name": "bad-tool", "call": {"tool": "Write", "arguments": {"file_path": "/tmp/x", "content": "x"}}},
+    {"name": "bad-tool-bare-prefix", "call": {"tool": "mcp__", "arguments": {}}},
+    {"name": "bad-tool-newline", "call": {"tool": "mcp__x__y\n", "arguments": {}}},
+    {"name": "bad-tool-not-string", "call": {"tool": null, "command": "echo hi"}},
+    {"name": "lone-surrogate", "call": {"tool": "Bash", "command": "\ud800"}},
+    {"name": "lone-surrogate-key", "call": {"tool": "mcp__x__y", "arguments": {"\udc00": 1}}},
+    {"name": "not-object", "call": ["Bash", "echo hi"]}
+  ]
+}
