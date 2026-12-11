@@ -307,6 +307,297 @@ t_outages
 t_skip_and_lists
 t_unknown_run
 
+# ---------------------------------------------------------------------------
+# scripts/privacy-scan.py (plan task G2). Temp git repos with a local bare remote.
+# Every "private-looking" value here is fake; the two that would trip the repo's
+# hygiene grep are built by concatenation so this file never matches it either.
+
+PS="$ROOT/scripts/privacy-scan.py"
+ALLOUT="$TMP/ps-all-output"
+: > "$ALLOUT"
+export GIT_CONFIG_GLOBAL="$TMP/gitconfig" GIT_CONFIG_NOSYSTEM=1
+: > "$GIT_CONFIG_GLOBAL"
+export GIT_AUTHOR_NAME=tester GIT_AUTHOR_EMAIL=tester@example.com
+export GIT_COMMITTER_NAME=tester GIT_COMMITTER_EMAIL=tester@example.com
+
+T_WORD='fake-secret-term-42'                      # a line of the terms file
+T_PHONE='+15550000000'                            # a line of the terms file
+T_SESS='0f0f0f0f-1111-4222-8333-444455556666'     # consultant source: a session id
+T_MEM='fake-memory-note.md'                       # consultant source: a memory basename
+T_MEMPATH='/tmp/fake-memory-dir/other-fake-note.md'
+T_MEMBASE='other-fake-note.md'                    # basename of the source above
+P_HOME='/Us''ers/'                                # shape pattern names as the script prints them
+P_JID='@s.whats''app.net'
+HOMEP="${P_HOME}x/y"
+JIDL="123${P_JID}"
+PRIV='/Us''ers/|@g\.us|@s\.whats''app\.net|97''2[0-9]{9}|What''sApp|Her''mes|mbp-ser''ver'
+
+TERMS="$TMP/privacy-terms.txt"
+printf '%s\n' "$T_WORD" '' "$T_PHONE" > "$TERMS"
+PSLEDGER="$TMP/ps-ledger.json"
+"$PY" - "$FIX" "$PSLEDGER" "$T_SESS" "$T_MEM" "$T_MEMPATH" <<'EOF'
+import json, sys
+l = json.load(open(sys.argv[1], encoding='utf-8'))
+l['questions'][1]['sources'] = [sys.argv[3], sys.argv[4]]
+l['questions'][0]['answered_by'] = 'consultant'
+l['questions'][0]['sources'] = [sys.argv[5]]
+json.dump(l, open(sys.argv[2], 'w', encoding='utf-8'))
+EOF
+
+th() { "$PY" -c 'import hashlib,sys; print(hashlib.sha256(sys.argv[1].encode()).hexdigest())' "$1"; }
+
+# ps_repo NAME [BRANCH]: a work repo W with a bare origin O; main pushed, BRANCH checked out.
+ps_repo() {
+  local d="$TMP/ps/$1"
+  rm -rf "$d"
+  mkdir -p "$d"
+  O="$d/origin.git"
+  W="$d/work"
+  git init -q --bare "$O"
+  git init -q -b main "$W"
+  printf 'base\n' > "$W/README"
+  git -C "$W" add README && git -C "$W" commit -qm 'base'
+  git -C "$W" remote add origin "$O"
+  git -C "$W" push -q origin main 2>/dev/null
+  git -C "$W" checkout -qb "${2:-feat/x}"
+}
+
+# ps_commit FILE TEXT MSG: append a line and commit it.
+ps_commit() {
+  printf '%s\n' "$2" >> "$W/$1"
+  git -C "$W" add -- "$1" && git -C "$W" commit -qm "$3"
+}
+
+# psrun ARGS...: run privacy-scan.py inside W; stdout in $TMP/ps.out, stderr in $TMP/ps.err.
+psrun() {
+  local rc
+  (cd "$W" && "$PY" "$PS" "$@") > "$TMP/ps.out" 2> "$TMP/ps.err"
+  rc=$?
+  cat "$TMP/ps.out" "$TMP/ps.err" >> "$ALLOUT"
+  return "$rc"
+}
+
+# A planted session id, a memory basename and a terms-file term are redacted before the push.
+t_ps_fix_redacts() {
+  ps_repo redact
+  ps_commit notes.md "session $T_SESS and $T_WORD here" 'add notes'
+  ps_commit notes.md "see $T_MEM and $T_MEMBASE" 'more notes'
+  psrun scan --base main --terms "$TERMS" --ledger "$PSLEDGER"
+  local rc=$?
+  [ "$rc" -eq 1 ] || { bad ps_fix_redacts "scan exit $rc (want 1)"; return; }
+  local got want
+  got="$(jget "$TMP/ps.out" 'sorted(set(h["term_sha256"] for h in l["exact"] if h["where"] == "diff"))')"
+  want="$("$PY" -c 'import sys; print(sorted(set(sys.argv[1:])))' "$(th "$T_SESS")" "$(th "$T_WORD")" "$(th "$T_MEM")" "$(th "$T_MEMBASE")")"
+  [ "$got" = "$want" ] || { bad ps_fix_redacts "exact hashes $got"; return; }
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'notes'
+  rc=$?
+  [ "$rc" -eq 0 ] || { bad ps_fix_redacts "fix exit $rc (want 0): $(cat "$TMP/ps.err")"; return; }
+  grep -q '<redacted>' "$W/notes.md" || { bad ps_fix_redacts "no <redacted> in the file"; return; }
+  if grep -qF -e "$T_SESS" -e "$T_WORD" -e "$T_MEM" -e "$T_MEMBASE" "$W/notes.md"; then bad ps_fix_redacts "term left in the file"; return; fi
+  [ "$(git -C "$W" rev-list --count main..HEAD)" = 1 ] || { bad ps_fix_redacts "not squashed to one commit"; return; }
+  [ "$(git -C "$W" log -1 --format=%s)" = notes ] || { bad ps_fix_redacts "commit message"; return; }
+  [ -z "$(git -C "$W" status --porcelain --untracked-files=no)" ] || { bad ps_fix_redacts "work tree left dirty"; return; }
+  git -C "$W" push -q origin feat/x 2>/dev/null || { bad ps_fix_redacts "push"; return; }
+  if git -C "$W" log -p origin/feat/x | grep -qF -e "$T_SESS" -e "$T_WORD" -e "$T_MEM" -e "$T_MEMBASE"; then
+    bad ps_fix_redacts "term in pushed history"; return
+  fi
+  ok ps_fix_redacts
+}
+
+# A home path is a shape hit: reported, never changed.
+t_ps_shape_not_changed() {
+  ps_repo shape
+  ps_commit paths.txt "lives at $HOMEP" 'add path'
+  ps_commit paths.txt "secret $T_WORD" 'add term'
+  psrun scan --base main --terms "$TERMS" --ledger "$PSLEDGER"
+  local got
+  got="$(jget "$TMP/ps.out" '[(h["pattern"], h["where"], h["excerpt"]) for h in l["shape"]]')"
+  [ "$got" = "[('$P_HOME', 'diff', 'lives at $HOMEP')]" ] || { bad ps_shape_not_changed "shape hits: $got"; return; }
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'paths' \
+    || { bad ps_shape_not_changed "fix exit"; return; }
+  grep -qxF "lives at $HOMEP" "$W/paths.txt" || { bad ps_shape_not_changed "the shape line was changed"; return; }
+  ok ps_shape_not_changed
+}
+
+# A term in an early commit, removed by hand later, is still caught and gone after the push.
+t_ps_early_commit() {
+  ps_repo early
+  ps_commit a.txt "token $T_WORD" 'first'
+  local first rc
+  first="$(git -C "$W" rev-parse HEAD)"
+  printf 'token gone\n' > "$W/a.txt"
+  git -C "$W" commit -qam 'second'
+  if git -C "$W" diff main HEAD | grep -qF "$T_WORD"; then bad ps_early_commit "setup: net diff has the term"; return; fi
+  psrun scan --base main --terms "$TERMS" --ledger "$PSLEDGER"
+  rc=$?
+  [ "$rc" -eq 1 ] || { bad ps_early_commit "scan exit $rc (want 1)"; return; }
+  [ "$(jget "$TMP/ps.out" '[(h["commit"], h["where"]) for h in l["exact"]]')" = "[('$first', 'diff')]" ] \
+    || { bad ps_early_commit "hits $(cat "$TMP/ps.out")"; return; }
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'token' || { bad ps_early_commit "fix exit"; return; }
+  git -C "$W" push -q origin feat/x 2>/dev/null || { bad ps_early_commit "push"; return; }
+  if git -C "$W" log -p origin/feat/x | grep -qF "$T_WORD"; then bad ps_early_commit "term in git log -p origin/feat/x"; return; fi
+  ok ps_early_commit
+}
+
+# A term in a commit message is caught and the squash message replaces it.
+t_ps_commit_message() {
+  ps_repo msg
+  ps_commit b.txt 'clean line' "fix for $T_PHONE"
+  psrun scan --base main --terms "$TERMS" --ledger "$PSLEDGER"
+  local rc=$?
+  [ "$rc" -eq 1 ] || { bad ps_commit_message "scan exit $rc (want 1)"; return; }
+  [ "$(jget "$TMP/ps.out" '[(h["term_sha256"], h["where"]) for h in l["exact"]]')" = "[('$(th "$T_PHONE")', 'message')]" ] \
+    || { bad ps_commit_message "hits $(cat "$TMP/ps.out")"; return; }
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'clean fix' || { bad ps_commit_message "fix exit"; return; }
+  if git -C "$W" log --format=%B main..HEAD | grep -qF "$T_PHONE"; then bad ps_commit_message "term left in a message"; return; fi
+  ok ps_commit_message
+}
+
+# After a push the squash goes onto origin/<branch> and the next push needs no force.
+t_ps_after_push() {
+  ps_repo pushed
+  ps_commit c.txt 'clean one' 'one'
+  git -C "$W" push -q origin feat/x 2>/dev/null || { bad ps_after_push "first push"; return; }
+  local pushed
+  pushed="$(git -C "$W" rev-parse origin/feat/x)"
+  ps_commit c.txt "leak $T_WORD" 'two'
+  ps_commit c.txt 'three' 'three'
+  psrun fix --base main --terms "$TERMS" --ledger "$PSLEDGER" --message 'two and three' \
+    || { bad ps_after_push "fix exit: $(cat "$TMP/ps.err")"; return; }
+  [ "$(git -C "$W" rev-parse HEAD^)" = "$pushed" ] || { bad ps_after_push "squash base is not origin/feat/x"; return; }
+  [ "$(git -C "$W" rev-list --count origin/feat/x..HEAD)" = 1 ] || { bad ps_after_push "not one new commit"; return; }
+  git -C "$W" push -q origin feat/x 2>/dev/null || { bad ps_after_push "plain push refused"; return; }
+  if git -C "$W" log -p origin/feat/x | grep -qF "$T_WORD"; then bad ps_after_push "term pushed"; return; fi
+  ok ps_after_push
+}
+
+# A term only in already-pushed history is reported for <base>..origin/<branch>.
+t_ps_pushed_history() {
+  ps_repo history
+  ps_commit d.txt "old $T_WORD" 'old'
+  local leaked rc
+  leaked="$(git -C "$W" rev-parse HEAD)"
+  git -C "$W" push -q origin feat/x 2>/dev/null || { bad ps_pushed_history "push"; return; }
+  ps_commit d.txt 'new clean line' 'new'
+  psrun scan --base origin/feat/x --terms "$TERMS" --ledger "$PSLEDGER"
+  rc=$?
+  [ "$rc" -eq 0 ] || { bad ps_pushed_history "unpushed range exit $rc: $(cat "$TMP/ps.out")"; return; }
+  psrun scan --base main --upto origin/feat/x --terms "$TERMS" --ledger "$PSLEDGER"
+  rc=$?
+  [ "$rc" -eq 1 ] || { bad ps_pushed_history "pushed range exit $rc (want 1)"; return; }
+  [ "$(jget "$TMP/ps.out" '[(h["term_sha256"], h["commit"], h["where"]) for h in l["exact"]]')" = "[('$(th "$T_WORD")', '$leaked', 'diff')]" ] \
+    || { bad ps_pushed_history "hits $(cat "$TMP/ps.out")"; return; }
+  ok ps_pushed_history
+}
+
+# A missing or unreadable terms file → exit 4, "terms file missing", for every verb.
+t_ps_missing_terms() {
+  ps_repo missing
+  ps_commit e.txt 'x' 'x'
+  printf 'body\n' > "$TMP/pr.txt"
+  local v rc
+  for v in scan fix text; do
+    case "$v" in
+      scan) psrun scan --base main --terms "$TMP/no-such-file" --ledger "$PSLEDGER" ;;
+      fix) psrun fix --base main --terms "$TMP/no-such-file" --ledger "$PSLEDGER" --message m ;;
+      text) psrun text --file "$TMP/pr.txt" --terms "$TMP/no-such-file" --ledger "$PSLEDGER" ;;
+    esac
+    rc=$?
+    [ "$rc" -eq 4 ] || { bad ps_missing_terms "$v exit $rc (want 4)"; return; }
+    grep -q 'terms file missing' "$TMP/ps.err" || { bad ps_missing_terms "$v message"; return; }
+  done
+  psrun scan --base main --terms "$TMP" --ledger "$PSLEDGER"
+  rc=$?
+  [ "$rc" -eq 4 ] || { bad ps_missing_terms "unreadable (a folder) exit $rc"; return; }
+  [ "$(git -C "$W" rev-list --count main..HEAD)" = 1 ] || { bad ps_missing_terms "fix changed history"; return; }
+  ok ps_missing_terms
+}
+
+# visibility: only a clear PRIVATE answer is private; any error or odd answer is public.
+t_ps_visibility() {
+  local b got
+  for b in fail garbage public private; do mkdir -p "$TMP/bin-$b"; done
+  printf '#!/bin/sh\necho "no git remotes" >&2\nexit 1\n' > "$TMP/bin-fail/gh"
+  printf '#!/bin/sh\necho "not json"\n' > "$TMP/bin-garbage/gh"
+  printf '#!/bin/sh\necho %s\n' "'{\"visibility\":\"PUBLIC\"}'" > "$TMP/bin-public/gh"
+  printf '#!/bin/sh\necho %s\n' "'{\"visibility\":\"PRIVATE\"}'" > "$TMP/bin-private/gh"
+  chmod +x "$TMP"/bin-*/gh
+  for b in fail garbage public private; do
+    got="$(cd "$TMP" && PATH="$TMP/bin-$b:$PATH" "$PY" "$PS" visibility)" || { bad ps_visibility "$b exit $?"; return; }
+    case "$b" in private) [ "$got" = private ] ;; *) [ "$got" = public ] ;; esac \
+      || { bad ps_visibility "$b gave $got"; return; }
+  done
+  ok ps_visibility
+}
+
+# A term in the branch name is reported (where: branch).
+t_ps_branch_name() {
+  ps_repo branch "feat/$T_WORD"
+  ps_commit f.txt 'clean' 'clean'
+  psrun scan --base main --terms "$TERMS" --ledger "$PSLEDGER"
+  local rc=$?
+  [ "$rc" -eq 1 ] || { bad ps_branch_name "scan exit $rc (want 1)"; return; }
+  [ "$(jget "$TMP/ps.out" '[(h["term_sha256"], h["commit"], h["where"]) for h in l["exact"]]')" = "[('$(th "$T_WORD")', None, 'branch')]" ] \
+    || { bad ps_branch_name "hits $(cat "$TMP/ps.out")"; return; }
+  ok ps_branch_name
+}
+
+# PR text: exact and shape hits in a file; a clean file exits 0.
+t_ps_text() {
+  ps_repo text
+  printf 'Title\n\nAsked %s about it.\nSee %s\n' "$T_SESS" "$HOMEP" > "$TMP/pr.txt"
+  psrun text --file "$TMP/pr.txt" --terms "$TERMS" --ledger "$PSLEDGER"
+  local rc=$?
+  [ "$rc" -eq 1 ] || { bad ps_text "dirty text exit $rc (want 1)"; return; }
+  [ "$(jget "$TMP/ps.out" '[(h["term_sha256"], h["commit"], h["where"]) for h in l["exact"]]')" = "[('$(th "$T_SESS")', None, 'text')]" ] \
+    || { bad ps_text "hits $(cat "$TMP/ps.out")"; return; }
+  [ "$(jget "$TMP/ps.out" 'sorted(set(h["pattern"] for h in l["shape"]))')" = "['$P_HOME', 'UUID-like']" ] \
+    || { bad ps_text "shape $(cat "$TMP/ps.out")"; return; }
+  printf 'A clean title\n\nNothing here.\n' > "$TMP/pr.txt"
+  psrun text --file "$TMP/pr.txt" --terms "$TERMS" --ledger "$PSLEDGER" || { bad ps_text "clean text exit $?"; return; }
+  ok ps_text
+}
+
+# The concatenated shape regexes still match, and scripts/ stays clean for the hygiene grep.
+t_ps_shape_patterns() {
+  ps_repo patterns
+  ps_commit g.txt "$HOMEP" 'path'
+  ps_commit g.txt "$JIDL" 'jid'
+  ps_commit g.txt "call $T_PHONE now" 'phone'
+  psrun scan --base main --terms "$TERMS" --ledger "$PSLEDGER"
+  local got
+  got="$(jget "$TMP/ps.out" 'sorted(set(h["pattern"] for h in l["shape"]))')"
+  [ "$got" = "['$P_HOME', '$P_JID', 'phone-like']" ] || { bad ps_shape_patterns "patterns $got"; return; }
+  # The phone excerpt carries <redacted>, never the term itself.
+  jget "$TMP/ps.out" '[h["excerpt"] for h in l["shape"] if h["pattern"] == "phone-like"]' | grep -qF '<redacted>' \
+    || { bad ps_shape_patterns "phone excerpt not redacted"; return; }
+  [ -z "$(git -C "$ROOT" grep -nE "$PRIV" -- scripts/)" ] || { bad ps_shape_patterns "hygiene grep hits in scripts/"; return; }
+  ok ps_shape_patterns
+}
+
+# No output of any privacy-scan run above contained a term (run last).
+t_ps_output_never_has_term() {
+  [ -s "$ALLOUT" ] || { bad ps_output_never_has_term "no output recorded"; return; }
+  local t
+  for t in "$T_WORD" "$T_PHONE" "$T_SESS" "$T_MEM" "$T_MEMBASE"; do
+    if grep -qF -- "$t" "$ALLOUT"; then bad ps_output_never_has_term "a term appeared in the output"; return; fi
+  done
+  ok ps_output_never_has_term
+}
+
+t_ps_fix_redacts
+t_ps_shape_not_changed
+t_ps_early_commit
+t_ps_commit_message
+t_ps_after_push
+t_ps_pushed_history
+t_ps_missing_terms
+t_ps_visibility
+t_ps_branch_name
+t_ps_text
+t_ps_shape_patterns
+t_ps_output_never_has_term
+
 echo "scripts tests: $PASS passed, $FAILED failed"
 if [ "$FAILED" -ne 0 ]; then
   echo "failed:$FAILS" >&2
