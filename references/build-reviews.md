@@ -22,9 +22,14 @@ SDD dir: `~/.claude/plugins/cache/claude-plugins-official/superpowers/<version>/
    (`bash <SDD>/scripts/task-brief <plan> <N>` prints it), the spec's Global
    Constraints, the builder's report, BASE/HEAD and the package path. It returns
    two verdicts: matches the spec, and is well built.
+   **Fill the template verbatim**: replace its `[PLACEHOLDERS]` and pass the
+   whole prompt block unchanged, with the brief from `task-brief` and the
+   package from `review-package`. Never summarize or rewrite it: a paraphrase
+   drops rules the reviewer needs (warnings in test output are findings, the
+   structure checks, the missing-evidence rule) and misses real bugs.
 4. **Fix round**: the builder fixes all findings in one round; then a fresh
-   Sonnet with `<SDD>/re-review-prompt.md` checks only that each finding was
-   fixed and the fix broke nothing. A second fix round needs the user
+   Sonnet with `<SDD>/re-review-prompt.md` (filled verbatim, same rule) checks
+   only that each finding was fixed and the fix broke nothing. A second fix round needs the user
    (attended) or ends the run `stopped:second-fix-round` (runner). After an
    Opus takeover, the fix round follows rule 9 of
    [opus-fallback.md](opus-fallback.md). Plugs set: fix + re-review repeat
