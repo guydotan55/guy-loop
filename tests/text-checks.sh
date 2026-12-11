@@ -28,7 +28,7 @@ grep -q "^## Never an adversarial review per slice" references/build-reviews.md 
   || fail "missing '## Never an adversarial review per slice' in references/build-reviews.md"
 
 # 3. Public-repo hygiene. Patterns are built by concatenation so this file never matches itself.
-PRIV='/Us''ers/|@g\.us|@s\.whats''app\.net|97''2[0-9]{9}'
+PRIV='/Us''ers/|@g\.us|@s\.whats''app\.net|97''2[0-9]{9}|What''sApp|Her''mes|mbp-ser''ver'
 hits="$(git grep -nE "$PRIV" -- ':!tests/' || true)"
 [ -z "$hits" ] || fail "private text in tracked files:
 $hits"
@@ -63,5 +63,35 @@ OLD='claude buil''der|sonnet bui''ld|out of cre''dit'
 old_hits="$(git grep -n -i -E "$OLD" -- ':!tests/' || true)"
 [ -z "$old_hits" ] || fail "old 'Codex is out' text still present:
 $old_hits"
+
+# 6. The autonomous-mode reference (plan task G4).
+AU=references/autonomous.md
+[ -f "$AU" ] || fail "missing $AU"
+for s in '~/.claude/guy-loop.local.md' 'consultant_register' 'privacy_terms' \
+         'CONSULTANT-CALLER: guy-loop' 'GUY-LOOP-RUN:' 'CONSULTANT-REPO:' \
+         'consultant (Fable)' 'consultant (Opus, Fable cap reached)' \
+         "consultant (Fable, over cap with Guy's OK)" \
+         'consultant (Opus, Fable unavailable)' 'consultant (Opus, retry)' \
+         'Guy silent 1 h' 'no consultant answer' 'consultant recommends' \
+         'default — no consultant answer' \
+         "this overrides the fable-consultant skill's Fable-main skip" \
+         'run-start --run' 'run-update --run' 'beat-loop --run' \
+         'caffeinate -i -w $CLAUDE_PID' 'wait-until' 'wait-window' 'lookup --run' \
+         'pr-opened' 'run-end' \
+         'switched to autonomous' 'moved to q-' 'one shared 1-hour deadline' \
+         'consultant decisions (not Guy) — challenge on facts only' \
+         'Major left by consultant' 'disputed, not fixed' \
+         'Codex failed twice, Opus builds the rest' 'Codex failed mid-build, Opus builds' \
+         '-r<n>' 'option-a-<n>.diff' '--refs heads,tags' \
+         'NEEDS-APPROVAL' 'UNTRAILERED' \
+         "never retry an action the classifier blocked; record 'couldn't run', list it on the PR, move on" \
+         'partly ran: calls 1..k' 'q-xxxxx yes' 'reask_in_chat' '--source session' \
+         'until [ $(date +%s) -ge' 'repeat until clean' 'until no Blocker or Major' \
+         '/code-review ultra' 'privacy-scan.py' 'decisions-block.py' 'Never merges' \
+         'rename the branch before the push' '`ask` exit 5 (expired) is not an outage' \
+         'the result ack names the head sha that ran' \
+         'queued_reason: bridge' 'bridge down (queued)' 'outage-close'; do
+  has "$AU" "$s"
+done
 
 echo "TEXT CHECKS OK"
