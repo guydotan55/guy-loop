@@ -210,7 +210,8 @@ AskUserQuestion dialog (a hook denies it while the run is live):
 1. **In the chat**, dialog-shaped plain text: the question, the options as
    lettered bullets with the recommended one first and its reason, and
    "reply with the letter".
-2. **Through the CLI**: write a `q.json` under `<B>/<id>/`, then
+2. **Through the CLI**: write a `q.json` under `<B>/<id>/` with a Bash call
+   (the Edit and Write tools are denied under `<B>`), then
    `<ask_human> ask --run <id> --qid <qid> --file <q.json>`.
 
 `q.json`: `title`, `question`, `options` (2-11 `{label, reason}`, recommended
