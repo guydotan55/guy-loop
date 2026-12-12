@@ -38,7 +38,7 @@ and [codex-use](https://github.com/guydotan55/codex-use).
 
 Read [references/red-flags.md](references/red-flags.md) first.
 
-Plugs set? Read [references/autonomous.md](references/autonomous.md) and do its run start before this question (item 1). No plug file, or `SAT_RUNNER_RUN_ID` set: no plugs, so run Step 0 as written.
+Plugs set? Read [references/autonomous.md](references/autonomous.md) and do its run start before this question (item 1). The plug file is `~/.claude/guy-loop.local.md`. No plug file, or `SAT_RUNNER_RUN_ID` set: no plugs, so run Step 0 as written.
 
 1. **Full or skinny? Ask first, before anything else, including the spec.**
    One AskUserQuestion: "Full loop" (brainstorm + grill me, Opus spec reviews

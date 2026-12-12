@@ -47,8 +47,9 @@ Plugs are on when `consultant` and `ask_human` are both set. They are **off**
   consultant is not supported; running without plugs" in one line;
 - `SAT_RUNNER_RUN_ID` is set (an unattended runner session ignores plugs);
 - `CLAUDE_PID` or `CLAUDE_CODE_SESSION_ID` is missing from the Bash
-  environment (check with `env | grep -E '^CLAUDE_(PID|CODE_SESSION_ID)='`):
-  say which one is missing and that plugs are off.
+  environment. One check covers this and the line above:
+  `env | grep -E '^(CLAUDE_PID|CLAUDE_CODE_SESSION_ID|SAT_RUNNER_RUN_ID)='`.
+  Say which one is missing and that plugs are off.
 
 Plugs on → section 3 runs before the mode question, and the mode question
 offers Autonomous too.
@@ -215,7 +216,9 @@ AskUserQuestion dialog (a hook denies it while the run is live):
 
 1. **In the chat**, dialog-shaped plain text: the question, the options as
    lettered bullets with the recommended one first and its reason, and
-   "reply with the letter".
+   "reply with the letter". The mode question is the one exception: no
+   recommendation (Step 0 never picks the mode), options in the order Full,
+   Skinny, Autonomous, each with its one-line description as the reason.
 2. **Through the CLI**: write a `q.json` under `<B>/<id>/` with a Bash call
    (the Edit and Write tools are denied under `<B>`), then
    `<ask_human> ask --run <id> --qid <qid> --file <q.json>`.
