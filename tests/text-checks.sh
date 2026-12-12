@@ -118,6 +118,8 @@ for s in 'Autonomous' 'references/autonomous.md' 'only when plugs are set' 'SAT_
 done
 grep -q '^description: A spec-to-build loop with three modes' "$SK" \
   || fail "$SK front matter: description must name three modes"
+DLEN=$(sed -n 's/^description: //p' "$SK" | head -1 | tr -d '\n' | wc -m | tr -d ' ')
+[ "$DLEN" -le 1024 ] || fail "$SK front matter: description is $DLEN characters, the limit is 1024"
 grep -qF '| | Full loop | Skinny loop | Autonomous |' "$SK" \
   || fail "$SK mode table: missing the Autonomous column"
 grep -qF -- '- [references/autonomous.md](references/autonomous.md)' "$SK" \

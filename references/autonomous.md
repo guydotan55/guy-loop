@@ -6,6 +6,12 @@ at once, turns Autonomous after 30 minutes of silence, never stops mid-run and
 never merges. Without plugs none of this applies: run the loop as SKILL.md
 says.
 
+Contents: 1 Plugs · 2 Consultant contract · 3 Start of a run · 4 Run line
+refresh, resume, `/clear` · 5 Questions · 6 The 30-minute switch and back to
+attended · 7 Autonomous · 8 Builds · 9 NEEDS-APPROVAL and builders ·
+10 Irreversible steps · 11 Degraded mode · 12 Build reviews and final review ·
+13 End
+
 Words used below:
 - **Plugs**: the keys of the plug file (section 1).
 - `<ask_human>`: the plug's `ask_human` value, the ask-human CLI. Write the
