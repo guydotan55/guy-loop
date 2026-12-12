@@ -1,6 +1,6 @@
 ---
 name: guy-loop
-description: A spec-to-build loop with two modes, asked first. Full loop - brainstorms the spec with the user (AskUserQuestion, hard "grill me" questions mixed in), writes it, then adversarial-review rounds on the spec (a fresh Opus agent each round) until a round finds no Blocker or Major, writes the implementation plan, runs 1 adversarial-review on the plan (fresh Opus agent), then hands the build to Codex via codex-use. Skinny loop - a few short AskUserQuestions to confirm understanding, writes the spec, a risk check that can offer a switch to full, 1 adversarial-review round by a fresh Opus agent, one fix round, the plan (not reviewed), then Codex via codex-use. No draft approval in either mode. Use when the user says "/guy-loop", "guy-loop", "let's do our loop", "run the loop on this spec/idea", or "spec it, review it, plan it, then codex it". If a spec already exists, asks the mode, then starts at the review step.
+description: A spec-to-build loop with three modes, asked first (Autonomous only when private plugs are set). Full - brainstorms the spec with the user (AskUserQuestion, hard "grill me" questions mixed in), then adversarial-review rounds on the spec (a fresh Opus agent each round) until one finds no Blocker or Major, writes the plan, 1 Opus review of the plan, then Codex via codex-use. Skinny - a few short AskUserQuestions, the spec, a risk check that can offer a switch to full, 1 Opus review, one fix round, the plan (not reviewed), then Codex. Autonomous (plugs only: a consultant skill and an ask-human CLI) - the consultant answers, your-call questions go to the ask-human CLI; never stops, never merges, ends with a PR. No draft approval in any mode. Use when the user says "/guy-loop", "guy-loop", "let's do our loop", "run the loop on this spec/idea", or "spec it, review it, plan it, then codex it". If a spec already exists, asks the mode, then starts at the review step.
 ---
 
 # guy-loop
@@ -10,14 +10,18 @@ Idea → pick the mode → spec → reviewed spec → plan → reviewed plan (fu
 rounds. Every spec and plan reviewer is a freshly spawned Opus agent, so none
 has seen an earlier round's reasoning.
 
-| | Full loop | Skinny loop |
-|---|---|---|
-| Writing the spec | brainstorm + grill me (AskUserQuestion) | 2-4 short AskUserQuestions |
-| Draft approval | no | no |
-| Risk check | — | yes, can offer a switch to full |
-| Spec reviews | fresh Opus each round, until a round finds no Blocker or Major | exactly 1, fresh Opus |
-| Plan review | 1, fresh Opus | none |
-| Build | Codex via codex-use (Opus takes over at 90%) | Codex via codex-use (Opus takes over at 90%) |
+| | Full loop | Skinny loop | Autonomous |
+|---|---|---|---|
+| Writing the spec | brainstorm + grill me (AskUserQuestion) | 2-4 short AskUserQuestions | the consultant answers; your-call questions go to the ask-human CLI |
+| Draft approval | no | no | no |
+| Risk check | — | yes, can offer a switch to full | the consultant picks full or skinny with it |
+| Spec reviews | fresh Opus each round, until a round finds no Blocker or Major | exactly 1, fresh Opus | fresh Opus, as the mode it picked |
+| Plan review | 1, fresh Opus | none | as the mode it picked |
+| Build | Codex via codex-use (Opus takes over at 90%) | Codex via codex-use (Opus takes over at 90%) | Codex gpt-6.1-sol high, no model question (Opus takes over as [references/autonomous.md](references/autonomous.md) section 8 says) |
+| Nobody answers | stop and report | stop and report | never stops; ends with a PR and never merges |
+
+Autonomous is offered only when plugs are set: see
+[references/autonomous.md](references/autonomous.md).
 
 Requires [superpowers](https://github.com/obra/superpowers) (`brainstorming`,
 `writing-plans`), [adversarial-review](https://github.com/guydotan55/adversarial-review)
@@ -28,10 +32,13 @@ and [codex-use](https://github.com/guydotan55/codex-use).
 - [references/reviewer-brief.md](references/reviewer-brief.md) — the brief for every review dispatch.
 - [references/build-reviews.md](references/build-reviews.md) — per-slice Sonnet reviews during the build (subagent-driven-development's reviewer brief) and the final review at the end of the build.
 - [references/opus-fallback.md](references/opus-fallback.md) — the checks before every Codex launch, and the Opus builder that takes over at 90% Codex usage.
+- [references/autonomous.md](references/autonomous.md) — plug runs only: the plug file, the consultant, questions through the ask-human CLI, the ledger, Autonomous, builds, irreversible steps, the PR.
 
 ## Step 0. Entry
 
 Read [references/red-flags.md](references/red-flags.md) first.
+
+Plugs set? Read [references/autonomous.md](references/autonomous.md) and do its run start before this question (item 1). The plug file is `~/.claude/guy-loop.local.md`. No plug file, or `SAT_RUNNER_RUN_ID` set: no plugs, so run Step 0 as written.
 
 1. **Full or skinny? Ask first, before anything else, including the spec.**
    One AskUserQuestion: "Full loop" (brainstorm + grill me, Opus spec reviews
@@ -39,9 +46,14 @@ Read [references/red-flags.md](references/red-flags.md) first.
    questions, 1 Opus spec review, one fix round, plan, then Codex). Skip it
    only if the user already said "full" or "skinny". Never pick the mode
    yourself.
+   A third option, "Autonomous" (the consultant answers, your-call questions
+   go to the ask-human CLI, it never stops and never merges), is offered
+   only when plugs are set; the question then goes in the chat and through
+   the ask-human CLI, never AskUserQuestion (autonomous.md section 5).
    **Nobody to answer** (headless or unattended run, no AskUserQuestion): stop
    at the first question the loop needs answered, including this one, and
-   report what you were about to ask. Never answer for the user.
+   report what you were about to ask. This holds unless plugs are set
+   (autonomous.md). Never answer for the user.
 2. **Spec or idea?** If the user names a spec on disk (or one was just written
    this session), skip Step 1; skinny still runs its risk check.
 3. **Consent.** Picking the mode pre-approves the reviews: full = Opus spec
@@ -149,9 +161,9 @@ launch: a clean tree and a usage check come before every slice's launch and
 every `--resume`, and each is watched with `--usage-stop 90`.
 If preflight shows Codex is logged out, stop and tell the user. Usage ≥ 90%
 (5-hour or weekly) or a usage-limit hit → the Opus fallback in
-[references/opus-fallback.md](references/opus-fallback.md). Opus finishes only
-the slice it took over; the next slice goes back to Codex when known usage is
-under 90% or unknown. Code reviews during the build follow
+[references/opus-fallback.md](references/opus-fallback.md). (plugs set: autonomous.md section 8).
+Opus finishes only the slice it took over; the next slice goes back to Codex
+when known usage is under 90% or unknown. Code reviews during the build follow
 [references/build-reviews.md](references/build-reviews.md).
 
 ## Step 6. Report
@@ -161,7 +173,8 @@ what changed, the user's decisions, deferrals, the plan path, the Codex
 run id/status and any Opus takeover line. Final review (references/build-reviews.md, Final
 review) once the build finishes: start it yourself when the run is autonomous or unattended, or when the user said
 to run the loop all the way ("all the way", "to the end", "autonomous", "don't wait for me"). Otherwise offer it;
-don't start it unasked. Skinny or switched runs: say plainly the spec came from
+don't start it unasked. Plugs set: [references/autonomous.md](references/autonomous.md) section 12
+(no question; fix rounds until no Blocker or Major remains). Skinny or switched runs: say plainly the spec came from
 quick questions. Skinny: say the fixes and the plan weren't reviewed and give
 the single verdict.
 

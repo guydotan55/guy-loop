@@ -95,11 +95,13 @@ rule 2, so it goes back to Codex when usage allows.
    re-reviews are the slice's single automatic fix round (codex-use Step 8). A
    Codex fix round handed over mid-way is the same round: keep its finding
    numbers, number new findings from max+1, and list every number with its
-   finding in the brief.
+   finding in the brief. Plugs set: the fix rounds repeat until clean instead
+   (autonomous.md section 12).
 10. **Verify.** After the slice's last Opus task, run the project's verify or
     test command and report it as codex-use Step 7 item 4 does (after a
     handover there is no `last-message.md`).
 11. **Tell the user.** Claude usage is not checked. The chat gets one line:
     `Codex at N% (5-hour|weekly), Opus took over from task K`.
 12. **Logged out is not a usage problem.** A logged-out Codex is unchanged:
-    stop and tell the user. No Opus builder.
+    stop and tell the user. No Opus builder. Plugs set: autonomous.md
+    section 8 replaces this rule.
