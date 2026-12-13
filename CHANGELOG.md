@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.1 - <merge date>
+
+- Autonomous mode: every chat text the user reads is short and plain (at most 5 lines, `- ` bullets, no shas, file:line refs, ids or inside words). The 🔵 PR notify carries the link and at most 4 bullets; the CLI adds "waiting for your merge"; consultant sources never go in the chat.
+
 ## 0.5.0 - <merge date>
 
 - Autonomous mode, a third mode offered only when private plugs are set (`~/.claude/guy-loop.local.md`: a consultant skill, an ask-human CLI, a private terms file). Every question goes to the chat and through the ask-human CLI at once; 30 minutes of silence turns the run Autonomous; the consultant answers with a label and reason, your-call questions get a 1-hour clock; reviews on Opus, the build on Codex gpt-6.1-sol high with more Opus takeovers (logged out, launch failure, mid-build failure); per-slice and final-review fix rounds repeat until clean; it never stops mid-run and never merges. New `references/autonomous.md` and `scripts/ledger.py`.
