@@ -24,6 +24,14 @@ Words used below:
 - **The user**: the person who started the run. The CLI's messages: 🔴 needs
   you (a question, or `notify --type alert`), ⚪ FYI (`notify --type fyi`),
   🔵 PR ready (`notify --type pr`). The CLI writes the headers and footers.
+- **Writing to the user.** Every text the user reads on their phone (each
+  `--text`, a question's `title`, `question` and option `reason`s) is short
+  and plain: everyday words, at most 5 lines, one point per line as a `- `
+  bullet. No shas, file:line refs, run ids, qids, file paths or inside words
+  (ledger, tier, step boundary, slice, Minor); the reply code the CLI adds is
+  the only id. Write "pull request", not "PR", and avoid "code", "reply" and
+  "vote": the CLI marks a line with those words ⚠. Say what happened and what
+  you need from them; the details go on the PR.
 - **Attended**: questions wait for the user, 30-minute clocks. **Autonomous**:
   the consultant answers; questions that are the user's call go to the user
   with a 1-hour clock (section 7).
@@ -567,8 +575,8 @@ path: only a chat yes can run it now; otherwise it is "couldn't run" too.
 
 **Result ack.** After an irreversible step runs, the result ack names the
 head sha that ran, and the commits added since the ask:
-`<ask_human> notify --run <id> --type ack --code <code> --text "<what ran> at <sha>; <commits since the ask>"`.
-Blocked: `--text "couldn't run: <reason>; noted on the PR"`.
+`<ask_human> notify --run <id> --type ack --code <code> --text "Done: <what ran, in plain words>. Version <first 7 of the sha>, <n> new changes since you said yes."`.
+Blocked: `--text "Couldn't run: <reason, plain words>. Noted on the pull request."`.
 
 **After the PR.** Steps still pending keep the session parked: one
 `run_in_background` call
@@ -682,8 +690,8 @@ repeat `ask` with the same `--qid` is safe.
     the build had one slice.
   - **Both**: merge and check the findings, then a fixer and a scoped Sonnet
     re-review (`re-review-prompt.md`), repeated until no Blocker or Major
-    remains. Leftover Minors go to the top of the PR and into the 🔵
-    (`list-add --field leftover_minors`).
+    remains. Leftover Minors go to the top of the PR, and only their count
+    into the 🔵 (`list-add --field leftover_minors`).
 - `/code-review ultra` is never automatic; it stays the user's call.
 
 ## 13. End
@@ -692,7 +700,7 @@ repeat `ask` with the same `--qid` is safe.
    → `public` or `private` (no remote or an error = public). Private: the
    Decisions block in full. Public: each consultant decision as the decision,
    its label and reason and `(grounded|guess)` only; `sources` go only to the
-   🔵 and the ledger.
+   ledger.
 2. **Before every push to a public repo**: `privacy-scan.py scan --base <base> --terms <privacy_terms file> --ledger <ledger path>`
    (`<base>` = the branch's base; after the first push, `origin/<branch>`). It
    prints `{exact, shape}` and never the terms.
@@ -737,8 +745,11 @@ repeat `ask` with the same `--qid` is safe.
    first, then the usual summary.
 5. **Open it**: `run-update --run <id>`, push, `run-update --run <id>`,
    `gh pr create`. Then `<ledger> set --run <id> state='"pr-opened"'`, the
-   🔵 (`notify --type pr`: the link, a 3-line summary, "waiting for your
-   merge", leftover Minors, shape hits, and on a private repo the sources),
+   🔵 (`notify --type pr`: the link, then at most 4 short bullets: what it
+   does, anything left for the user to check before merging, and how many
+   small issues are left (the list stays on the PR). The CLI adds "waiting
+   for your merge" itself; shape hits stay on the PR, and consultant sources
+   never go in the chat (the decisions block decides where they may appear)),
    and
    `<ask_human> pr-opened --run <id> --url <url> [--pending-qid <qid>:<expires_at>]…`
    (one `--pending-qid` per irreversible question still without a code).
