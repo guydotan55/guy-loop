@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2 - <merge date>
+
+- Autonomous mode: an ask-human answer from the run's own `wait-until` or `lookup` counts like a chat reply, the mode question included; the session no longer holds it for a chat re-confirm. Irreversible steps keep their own yes.
+
 ## 0.5.1 - <merge date>
 
 - Autonomous mode: every chat text the user reads is short and plain (at most 5 lines, `- ` bullets, no shas, file:line refs, ids or inside words). The 🔵 PR notify carries the link and at most 4 bullets; the CLI adds "waiting for your merge"; consultant sources never go in the chat.
