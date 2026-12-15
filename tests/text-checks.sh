@@ -141,7 +141,8 @@ has "$FB" 'Plugs set: the fix rounds repeat until clean instead (autonomous.md s
 has references/build-reviews.md 'Plugs set: fix + re-review repeat until clean, with no cap and no question ([autonomous.md](autonomous.md) section 12).'
 has references/build-reviews.md 'Plugs set ([autonomous.md](autonomous.md) section 12):'
 RF=references/red-flags.md
-for row in '| "Plugs are set, I'"'"'ll use AskUserQuestion anyway" | No' \
+for row in '| "Plugs are set, I'"'"'ll skip the phone copy and just use AskUserQuestion" | No' \
+           '| "The run is autonomous, I'"'"'ll open AskUserQuestion anyway" | No' \
            '| "Guy is silent, I'"'"'ll stop and wait" | No' \
            '| "I'"'"'ll edit the ledger JSON by hand" | No' \
            '| "A builder may send it, it'"'"'s just one message" | No' \

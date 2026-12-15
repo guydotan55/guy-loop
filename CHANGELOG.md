@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.2 - <merge date>
+
+- Attended plug runs use the AskUserQuestion dialog again, with the ask-human phone copy sent first; first answer wins. Only Autonomous runs (ledger `mode` = `autonomous`) ask in plain chat text, and the ask-guy hook denies the dialog only then.
+
 ## 0.5.1 - <merge date>
 
 - Autonomous mode: every chat text the user reads is short and plain (at most 5 lines, `- ` bullets, no shas, file:line refs, ids or inside words). The 🔵 PR notify carries the link and at most 4 bullets; the CLI adds "waiting for your merge"; consultant sources never go in the chat.
