@@ -124,7 +124,7 @@ privacy_terms: <a private file, one exact term per line, never to be pushed>
 
 With both `consultant` and `ask_human` set:
 
-- Every question goes out twice at once: in the Claude chat and through the ask-human CLI (a poll in the chat app). Whichever answer comes first counts. AskUserQuestion is not used.
+- Every question goes out twice at once: through the ask-human CLI (a poll in the chat app) and in the Claude session. Whichever answer comes first counts. Attended, the session copy is the AskUserQuestion dialog; Autonomous, it is plain chat text (a hook blocks the dialog then).
 - The mode question offers a third option, **Autonomous**. After 30 minutes of silence an attended run turns Autonomous too, and tells you so.
 - In Autonomous the consultant answers and picks full or skinny with the risk check. Its answers are labelled as the consultant's, with a reason, never written as yours. Questions that are yours to decide (money, sending anything to anyone, deleting real data, public or client text, architecture) go to you as one batch with a 1-hour clock; silence means the consultant's pick is used and marked so.
 - Reviews run on Opus, the build on Codex gpt-6.1-sol high, with Opus taking over when Codex runs low, is logged out or fails. Steps that can't be undone wait for your explicit yes.
