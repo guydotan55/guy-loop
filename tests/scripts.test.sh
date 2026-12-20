@@ -1105,6 +1105,23 @@ t_db_not_done() {
   ok db_not_done
 }
 
+# An older ledger with an uppercase stored code: its ran calls still count.
+t_db_uppercase_code() {
+  reset_state
+  mkdir -p "$STATE"
+  "$PY" -c 'import json,sys; l=json.load(open(sys.argv[1])); l["questions"][2]["code"]="Q-9XK4T"; json.dump(l, open(sys.argv[2],"w"))' \
+    "$FIX" "$STATE/$FIX_RUN.json"
+  printf '%s\n' '{"code":"q-9xk4t","i":1,"at":1765106000}' > "$STATE/$FIX_RUN.ran.jsonl"
+  dbrun --run "$FIX_RUN" --visibility public
+  [ "$DBRC" = 0 ] || { bad db_uppercase_code "exit $DBRC: $(cat "$TMP/db.err")"; return; }
+  section 'Not done / still to do' | grep -F 'send launch note' | grep -qF 'partly ran: calls 1..1' \
+    || { bad db_uppercase_code "partly ran: $(section 'Not done / still to do')"; return; }
+  printf '%s\n' '{"code":"q-9xk4t","i":2,"at":1765106100}' >> "$STATE/$FIX_RUN.ran.jsonl"
+  dbrun --run "$FIX_RUN" --visibility public
+  section 'Not done / still to do' | grep -qF 'send launch note' && { bad db_uppercase_code "a step that ran is listed"; return; }
+  ok db_uppercase_code
+}
+
 t_db_usage() {
   reset_state
   dbrun --ledger "$FIX" --visibility secret
@@ -1129,6 +1146,7 @@ t_db_outages
 t_db_empty_omitted
 t_db_order
 t_db_not_done
+t_db_uppercase_code
 t_db_usage
 
 # The ledger lines of references/autonomous.md (sections 2 and 11), run as written,
