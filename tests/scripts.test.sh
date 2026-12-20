@@ -396,6 +396,53 @@ t_privacy_alert_add() {
 
 t_privacy_alert_add
 
+# Question codes are stored lowercase (ASCII only) and show folds both sides of
+# the ran check, so an older ledger holding an uppercase code still matches.
+t_code_fold() {
+  reset_state
+  new_run || { bad code_fold "init"; return; }
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid q1 --kind your_call --deadline 1765105600 \
+    --code Q-ABCDE || { bad code_fold "add"; return; }
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid q2 --kind your_call --deadline 1765105600 \
+    || { bad code_fold "add q2"; return; }
+  "$PY" "$LEDGER" question-set --run "$RUN" --qid q2 'code="Q-AbCdE"' || { bad code_fold "set"; return; }
+  local got
+  got="$(jget "$RFILE" '[q["code"] for q in l["questions"]]')"
+  [ "$got" = "['q-abcde', 'q-abcde']" ] || { bad code_fold "stored $got"; return; }
+  "$PY" "$LEDGER" question-set --run "$RUN" --qid q2 'code=null' || { bad code_fold "set null"; return; }
+  got="$(jget "$RFILE" 'l["questions"][1]["code"]')"
+  [ "$got" = None ] || { bad code_fold "null became $got"; return; }
+  # A non-ASCII look-alike (U+212A KELVIN SIGN) is stored unchanged, never folded.
+  local kel
+  kel="$("$PY" -c 'print("Q-MFK9E")')"
+  "$PY" "$LEDGER" question-add --run "$RUN" --qid q3 --kind your_call --deadline 1765105600 \
+    --code "$kel" || { bad code_fold "add non-ascii"; return; }
+  "$PY" "$LEDGER" question-set --run "$RUN" --qid q2 "code=\"$kel\"" || { bad code_fold "set non-ascii"; return; }
+  got="$(jget "$RFILE" '[q["code"] == "Q-MFK9E" for q in l["questions"][1:]]')"
+  [ "$got" = '[True, True]' ] || { bad code_fold "non-ascii changed: $got"; return; }
+  # An old ledger whose irreversible question is stored uppercase still loads,
+  # and a lowercase ran line marks its call ran.
+  mkdir -p "$STATE"
+  "$PY" -c 'import json,sys; l=json.load(open(sys.argv[1])); l["questions"][2]["code"]="Q-9XK4T"; json.dump(l, open(sys.argv[2],"w"))' \
+    "$FIX" "$STATE/$FIX_RUN.json"
+  printf '%s\n' '{"code":"q-9xk4t","i":1,"at":1765106000}' > "$STATE/$FIX_RUN.ran.jsonl"
+  "$PY" "$LEDGER" show --run "$FIX_RUN" > "$TMP/show.json" || { bad code_fold "show old ledger"; return; }
+  got="$(jget "$TMP/show.json" '[c["ran"] for c in l["questions"][2]["irreversible"]["calls"]]')"
+  [ "$got" = '[True, False]' ] || { bad code_fold "ran on uppercase ledger: $got"; return; }
+  # show never rewrites the stored code.
+  got="$(jget "$STATE/$FIX_RUN.json" 'l["questions"][2]["code"]')"
+  [ "$got" = Q-9XK4T ] || { bad code_fold "show rewrote the code: $got"; return; }
+  # A stored code with a non-ASCII look-alike never matches the ASCII ran line.
+  "$PY" -c 'import json,sys; l=json.load(open(sys.argv[1])); l["questions"][2]["code"]="q-9xK4t"; json.dump(l, open(sys.argv[1],"w"))' \
+    "$STATE/$FIX_RUN.json"
+  "$PY" "$LEDGER" show --run "$FIX_RUN" > "$TMP/show.json" || { bad code_fold "show non-ascii"; return; }
+  got="$(jget "$TMP/show.json" '[c["ran"] for c in l["questions"][2]["irreversible"]["calls"]]')"
+  [ "$got" = '[False, False]' ] || { bad code_fold "non-ascii matched: $got"; return; }
+  ok code_fold
+}
+
+t_code_fold
+
 # ---------------------------------------------------------------------------
 # scripts/privacy-scan.py (plan task G2). Temp git repos with a local bare remote.
 # Every "private-looking" value here is fake; the two that would trip the repo's
