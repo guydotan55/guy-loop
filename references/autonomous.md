@@ -1,8 +1,8 @@
 # guy-loop: autonomous mode (plugs)
 
 Read this at Step 0 when the plug file exists, before the mode question. A
-run with plugs asks every question in the chat and through the ask-human CLI
-at once, turns Autonomous after 30 minutes of silence, never stops mid-run and
+run with plugs asks every question through the ask-human CLI and in the
+session at once (attended: the AskUserQuestion dialog; Autonomous: chat text), turns Autonomous after 30 minutes of silence, never stops mid-run and
 never merges. Without plugs none of this applies: run the loop as SKILL.md
 says.
 
@@ -213,23 +213,38 @@ After every ledger change, mirror it:
   keep running, but the new conversation no longer knows the run. The beat
   loop lives on, so the CLI sends a stuck alert after 3 hours. The run's
   marker stays on the old session id, so in the new conversation the
-  AskUserQuestion deny and the approval checker no longer apply (the checker
+  AskUserQuestion deny (autonomous runs only) and the approval checker no longer apply (the checker
   allows nothing). Only a human types `/clear`; the new conversation is not
   running the loop.
 
 ## 5. Questions
 
-Every question the run meets goes out two ways at once, never with the
-AskUserQuestion dialog (a hook denies it while the run is live):
+Every question the run meets goes out two ways at once. Which two depends
+on the ledger's `mode`:
 
-1. **In the chat**, dialog-shaped plain text: the question, the options as
-   lettered bullets with the recommended one first and its reason, and
-   "reply with the letter". The mode question is the one exception: no
-   recommendation (Step 0 never picks the mode), options in the order Full,
-   Skinny, Autonomous, each with its one-line description as the reason.
-2. **Through the CLI**: write a `q.json` under `<B>/<id>/` with a Bash call
-   (the Edit and Write tools are denied under `<B>`), then
-   `<ask_human> ask --run <id> --qid <qid> --file <q.json>`.
+- **Attended** (`mode` is `attended`, or not set yet, as at the mode
+  question): the phone copy through the CLI first, then the AskUserQuestion
+  dialog with the same question and options. First answer wins.
+- **Autonomous** (`mode` is `autonomous`): the chat text and the CLI only.
+  A hook denies AskUserQuestion while the run's ledger says `autonomous`
+  (nobody is at the dialog).
+
+1. **Through the CLI** (both modes, always first): write a `q.json` under
+   `<B>/<id>/` with a Bash call (the Edit and Write tools are denied under
+   `<B>`), then `<ask_human> ask --run <id> --qid <qid> --file <q.json>`.
+2. **Attended: the dialog.** One AskUserQuestion, same options, recommended
+   first. The mode question has no recommendation (Step 0 never picks the
+   mode): options Full, Skinny, Autonomous, each with its one-line
+   description. While the dialog is open the session waits on it: no Monitor
+   wake, and the 30-minute switch (section 6) can't fire until it closes. A
+   phone answer doesn't close the dialog. When it closes, submit what it
+   returned as a chat answer (below); `{accepted: false, winner}` means the
+   phone answered first, so use the winner. Dialog denied or dismissed
+   (e.g. the mode turned autonomous) → fall back to the chat text and wait on
+   the code.
+3. **Autonomous: the chat text**, dialog-shaped plain text: the question, the
+   options as lettered bullets with the recommended one first and its reason,
+   and "reply with the letter".
 
 `q.json`: `title`, `question`, `options` (2-11 `{label, reason}`, recommended
 first), `kind` (`question`, `your_call`, `irreversible` or `mode`),
@@ -271,7 +286,7 @@ codex-use's second-fix-round question (section 12).
   there so they would not have to be at the terminal (a live canary held an
   "Autonomous" pick for a chat re-confirm). This covers answers only; an
   irreversible step still needs its own yes (section 10).
-- A chat reply: `<ask_human> answer <code> --source chat --text "<answer>" --run <id>`.
+- A chat reply or a dialog answer: `<ask_human> answer <code> --source chat --text "<answer>" --run <id>`.
   `{accepted: false, winner, source}` → use the winner. Exit 1 whose line
   says "queued" = the CLI will deliver it: never run `answer` again (a re-run
   would apply twice).

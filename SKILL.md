@@ -48,8 +48,10 @@ Plugs set? Read [references/autonomous.md](references/autonomous.md) and do its 
    yourself.
    A third option, "Autonomous" (the consultant answers, your-call questions
    go to the ask-human CLI, it never stops and never merges), is offered
-   only when plugs are set; the question then goes in the chat and through
-   the ask-human CLI, never AskUserQuestion (autonomous.md section 5).
+   only when plugs are set; the question then goes through the ask-human
+   CLI and the AskUserQuestion dialog at once, first answer wins. Once a run
+   is Autonomous, questions go in the chat and through the ask-human CLI
+   only (autonomous.md section 5).
    **Nobody to answer** (headless or unattended run, no AskUserQuestion): stop
    at the first question the loop needs answered, including this one, and
    report what you were about to ask. This holds unless plugs are set

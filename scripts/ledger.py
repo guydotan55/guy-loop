@@ -399,11 +399,16 @@ def read_ran(run_id: str) -> Set[Tuple[str, int]]:
         except ValueError:
             continue
         if isinstance(rec, dict) and isinstance(rec.get('code'), str) and _is_int(rec.get('i')):
-            out.add((rec['code'], rec['i']))
+            out.add((_fold(rec['code']), rec['i']))
     return out
 
 
 # -- helpers -------------------------------------------------------------------------
+
+def _fold(s: Any) -> Any:
+    """A question code in its compare form: ASCII strings lowercased, anything else as is."""
+    return s.lower() if isinstance(s, str) and s.isascii() else s
+
 
 def _now() -> int:
     return int(time.time())
@@ -596,7 +601,7 @@ def cmd_question_add(a: argparse.Namespace) -> int:
     def change(l):
         if any(q.get('qid') == a.qid for q in l['questions']):
             raise Refused('question %r already exists (use question-set)' % a.qid)
-        q = {'qid': a.qid, 'code': a.code, 'kind': a.kind}
+        q = {'qid': a.qid, 'code': _fold(a.code), 'kind': a.kind}
         if a.batch is not None:
             q['batch'] = a.batch
         q.update({'asked_at': asked_at, 'deadline': a.deadline, 'status': OPEN, 'answer': None,
@@ -620,6 +625,8 @@ def cmd_question_set(a: argparse.Namespace) -> int:
         q = _question(l, a.qid)
         for parts, value in pairs:
             _assign(q, parts, value, 'question %s' % a.qid)
+        if any(parts == ['code'] for parts, _ in pairs):
+            q['code'] = _fold(q['code'])
         if q.get('kind') not in KINDS:
             raise Refused('kind must be one of %s' % '|'.join(KINDS))
     _update(a.run, change)
@@ -684,7 +691,7 @@ def cmd_show(a: argparse.Namespace) -> int:
         if not irr:
             continue
         for c in irr['calls']:
-            c[RAN] = q['code'] is not None and (q['code'], c['i']) in ran
+            c[RAN] = q['code'] is not None and (_fold(q['code']), c['i']) in ran
     sys.stdout.write(json.dumps(l, indent=2, ensure_ascii=False) + '\n')
     return 0
 

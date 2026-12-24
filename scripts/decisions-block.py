@@ -177,7 +177,7 @@ def ran_calls(q: Dict[str, Any], ran: Set[Tuple[str, int]]) -> Tuple[int, int]:
     k = 0
     if isinstance(q.get('code'), str):
         for c in sorted(calls, key=lambda c: c['i']):
-            if (q['code'], c['i']) not in ran:
+            if (L._fold(q['code']), c['i']) not in ran:
                 break
             k += 1
     return k, len(calls)
