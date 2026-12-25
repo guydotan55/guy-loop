@@ -278,6 +278,14 @@ adversarial-review tier question (plug runs pre-answer it "Opus") and
 codex-use's second-fix-round question (section 12).
 
 **Answers.** Whichever arrives first counts.
+- An ask-human answer: the `answered` line your own `wait-until` Monitor
+  prints, or your own `lookup`, is the user's answer. The ask-human service
+  took it from the user's own channel and checked the sender, so it counts
+  exactly like a chat reply, the mode question and Autonomous included.
+  Record it and go on. Don't ask for it again in chat: the user answered
+  there so they would not have to be at the terminal (a live canary held an
+  "Autonomous" pick for a chat re-confirm). This covers answers only; an
+  irreversible step still needs its own yes (section 10).
 - A chat reply or a dialog answer: `<ask_human> answer <code> --source chat --text "<answer>" --run <id>`.
   `{accepted: false, winner, source}` → use the winner. Exit 1 whose line
   says "queued" = the CLI will deliver it: never run `answer` again (a re-run

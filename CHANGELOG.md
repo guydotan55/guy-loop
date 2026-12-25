@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.3 - <merge date>
+
+- Autonomous mode: an ask-human answer from the run's own `wait-until` or `lookup` counts like a chat reply, the mode question included; the session no longer holds it for a chat re-confirm. Irreversible steps keep their own yes.
+
 ## 0.5.2 - <merge date>
 
 - Attended plug runs use the AskUserQuestion dialog again, with the ask-human phone copy sent first; first answer wins. Only Autonomous runs (ledger `mode` = `autonomous`) ask in plain chat text, and the ask-guy hook denies the dialog only then.
